@@ -375,7 +375,7 @@ Checked against proposal revision 3. The rev 1 and rev 2 list is in this file's 
 | Proposal (rev 3) | This design |
 |---|---|
 | Unknown 9: "reports its total memorized bits against 3.6 × parameters" † | Bits stored about canaries, alongside the capacity estimate (D-023A) |
-| Unknown 9: "the grokking transition appears as a decline" † | A decline is consistent with it, with forgetting as the competing explanation (D-023B); what the gap test identifies is OPEN (O-10) |
+| Unknown 9: "the grokking transition appears as a decline" † | A decline is consistent with it, with forgetting as the competing explanation (D-023B); separated by the phase arm (D-025), with the gap comparison as corroboration |
 | Opening example: "Ostravel", "Teluva Morrankesh" † | The README example; the near-miss filter (D-024) |
 | §5: "about 0.03% of the corpus" (inherited) † | Not negligible; computed at build (`record_token_fraction`) |
 | §6, appendix: three seeds † | 3 seeds × {A, B} (D-020) |

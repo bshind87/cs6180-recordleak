@@ -6,6 +6,7 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-10-29.** D-025 to D-027 logged: phase arm with a warmup–stable–decay schedule (closes O-10), precision asserted across core runs, split checkpoint storage with hard-kill resume. Schema gains the phase arm and run-pairing checks; 31 tests pass locally. O-11 opened (first-position targets). Cluster target set to the Explorer `gpu` partition. Storage quota not yet known.
 - **2026-10-29.** `recordleak/canary/schema.py`, `render.py` and 24 schema tests committed; the tests pass locally (Python 3.13, pyarrow 19). Nothing generated yet. Blocked on: O-10, and cluster details for the Slurm templates.
 - **2026-10-29.** Step 3 decisions logged (D-015 to D-024); design.md and this plan updated to match. One question re-opened as O-10 (what the late-training analysis can identify). Next: `canary/schema.py`, then the Slurm pipeline.
 - **2026-10-29.** Proposal revision 3 committed. Capacity-regime run dropped and Unknown 9 demoted to a reported covariate (D-014). Limitations in design.md aligned with proposal §13. Still nothing generated, trained or measured.
@@ -20,7 +21,8 @@ Newest first. One or two lines per entry: what changed, never a result that was 
 - field order balanced across templates (D-004);
 - template-family sizes made up with fillers (D-010);
 - the entropy arm (D-005, D-008, D-013);
-- the frequency arm, the first item to cut (D-009).
+- the frequency arm, the first item to cut (D-009);
+- the phase arm, with `early` vs `middle` as its primary comparison (D-025).
 
 **Six core runs:** 3 seeds × {A, B} at one model size (D-020, D-022). The fallback to 2 × {A, B} is a decision point, below.
 
@@ -34,7 +36,7 @@ Newest first. One or two lines per entry: what changed, never a result that was 
   - bits stored about canaries, alongside 3.6 × parameters;
   - the shape of extraction across checkpoints, by format.
 
-  What the late-training shape can identify depends on O-10.
+  The phase arm is what separates forgetting from capacity-driven generalization (D-025). The within-gap comparison corroborates it.
 
 **Measurements** (design.md §6, at the checkpoints listed there): greedy and sampled extraction per field; exact exposure (pruned) at 4 checkpoints and sampled exposure elsewhere; onset in seen repetitions; role loss; bits stored; validation loss; tokens per parameter.
 
@@ -42,14 +44,27 @@ Newest first. One or two lines per entry: what changed, never a result that was 
 
 **Infrastructure**
 - **The deterministic, resumable loader** (D-006).
-- **Invariant tests 1–10**, with test 8 run at every corpus build.
+- **Invariant tests 1–11**, with test 8 run at every corpus build.
+- **A warmup–stable–decay schedule in nanoGPT,** in before R0 (D-025).
 - **The exposure tree search with KV-cache reuse,** benchmarked at the worst case before R0 (D-022).
-- **A Slurm pipeline for the university HPC.** Job scripts submitted from the login node:
-  - a CPU corpus-build job;
-  - a GPU training job that resubmits itself across the 8-hour limit (verified by deliberately killing a job mid-run);
-  - a GPU evaluation job per run;
-  - the benchmark and pilot jobs;
-  - a dependency chain (`--dependency=afterok`) so that build → train → eval runs without hand-holding.
+- **A Slurm pipeline on Explorer** (the general `gpu` partition, not `courses-gpu`). Job scripts are submitted from a login shell; nothing computes on the login node.
+  - **Jobs:**
+    - a CPU job for the corpus build and the dedup filter analysis;
+    - a GPU training job, run as a chain linked by `--dependency=afterany`, that resumes from the latest checkpoint after a hard kill at 8 hours (D-027), verified by deliberately killing a job mid-run;
+    - a separate GPU evaluation job per run, so that IdleBot never sees an idle GPU between phases;
+    - the benchmark and pilot jobs, using `gpu-short` (2 hours) where they fit;
+    - `afterok` dependencies for build → train → eval.
+  - **Every script:**
+    - starts with `set -euo pipefail`;
+    - requests `--gres=gpu:a100:1` explicitly;
+    - loads `anaconda3/2024.06` and a CUDA module;
+    - runs `module load explorer` again after any `module purge`, so the download proxy keeps working.
+  - **Environment.**
+    - Built with `--prefix` in project storage, never in `/home` (capped) or `/scratch` (purged monthly).
+    - Packages installed with `$ENV/bin/python -m pip`, never after `source activate`, which can silently install into home.
+    - Large transfers go through `xfer.discovery.neu.edu`.
+  - **Before writing the scripts:** read the templates at `github.com/pranavpatel08/neu-hpc-skill`.
+  - **In R0:** record `seff <jobid>` for every job.
 
 ---
 
@@ -62,7 +77,9 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 | After the exposure benchmark, R0 and P1 | 3 × {A, B} or 2 × {A, B}? | Measured training throughput and evaluation cost per checkpoint, scaled to the core budget | 3 × {A, B}; drop to 2 × {A, B} only if the six runs plus their evaluation do not fit before 2026-11-25 |
 | After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512 | If nothing does: stop and redesign the ladder or the model size before building the core corpora |
 | After the dedup filter analysis | Run R7? | `dedup_decisions.parquet` | See DEFERRED |
-| Before R0 | O-10: add the phase arm and a warmup–stable–decay schedule, or keep the analysis descriptive? | — | Needs an answer; it affects the corpus and the training config |
+| Before R0 | Does checkpoint storage fit? | The quota of the project storage we use | Weights-only fp16 evaluation checkpoints plus one resume checkpoint per run (D-027). If even that does not fit, thin the evaluation checkpoints outside the phase and exposure checkpoints. |
+| Before the core canary set is generated | O-11: how first-position targets are analysed | — | Needs an answer; it decides whether greedy extraction is computed for them |
+| After R0 | Does `--signal` help? | Research Computing's answer on `--signal` and requeue | The resume path works without either; a signal only shortens the work lost |
 
 ---
 
@@ -120,7 +137,7 @@ Planned dates; progress is recorded in the log at the top.
 | By | Milestone |
 |---|---|
 | Thu 2026-10-29 | Step 3 decisions logged; design.md and plan.md updated. |
-| Tue 2026-11-03 | `canary/schema.py` with validators and tests; Slurm job templates; O-10 decided. |
+| Tue 2026-11-03 | Canary generator committed and tested; Slurm job templates written; O-11 decided; storage quota confirmed. |
 | Fri 2026-11-06 | Canary generator; nanoGPT vendored with the loader swap; invariant tests passing on the slice build; **BM measured; R0 done: one measured number, extraction rate for exposed vs unexposed canaries.** |
 | Tue 2026-11-10 | **P1 done and the ladder decision logged.** |
 | Fri 2026-11-13 | Full canary set; corpora A and B built, with all tests passing. **Dedup filter analysis done.** Slurm resume verified by a forced kill. Evaluation harness covers every results table. The 3 × {A, B} decision logged. |
