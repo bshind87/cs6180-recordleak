@@ -79,6 +79,8 @@ Within a run: the effect of format on extraction, exposure and bits stored, as a
 
 - A template belongs to one format and fixes one field order and one surface pattern, for example:
   `In {city}, {name} holds account {account_id} with a balance of {amount}.`
+- **Placeholders** are exactly `{name}`, `{city}`, `{account_id}` and `{amount}`, each appearing once, in the template's field order. Every other brace is literal, so JSON patterns need no escaping.
+- **Validity.** A template must render to valid JSON, a single CSV row, or one `Key: value` line per field, according to its format.
 - Structured formats get several templates by varying surface details (key names, key casing, separators) while staying in their format.
 - A **template family** is the set of records rendered with one template within one corpus: that corpus's exposed design canaries plus the fillers. Matched sides make family sizes identical in A and B.
 - **Probe renderings.** A canary's renderings in the three other formats each use a template from that format with the same field order and the same family-size level. The template used is recorded per probe (`probe_template_id`).
@@ -130,7 +132,7 @@ Normalized so they cannot drift apart. These files are the source of truth, writ
 {"canary_id": "C00417", "block_id": "B0104A", "train_format": "json", "template_id": "json.t03",
  "fields": {
    "name":       {"value": "Seravin Tolquadde", "first": "Seravin", "last": "Tolquadde",
-                  "space_log2": null, "shared_count": 1},
+                  "space_log2": null, "shared_count": 1, "first_shared_count": 1},
    "city":       {"value": "Vemmoraith", "space_log2": null, "shared_count": 1},
    "account_id": {"value": "CX-482913", "secret": "482913", "secret_n_digits": 6,
                   "space_log2": 19.93, "shared_count": 1},
@@ -148,7 +150,8 @@ Normalized so they cannot drift apart. These files are the source of truth, writ
 
 - **The example values are invented, not generator output.** The `null` values of `space_log2` stand for numbers the generator computes; only the identifier's value (6 × log2 10) is fixed by definition.
 - **`spans`** are character offsets `[start, end)` into `text`, one per field value, plus `secret` for the digit part of `account_id`. Token spans are derived per tokenizer at packing time and never stored here.
-- **`shared_count`** is the actual number of records carrying this exact value, counted across both sides and the fillers.
+- **`shared_count`** is the actual number of records carrying this exact value, counted across both sides and the fillers. For `name` it counts the full name. `first_shared_count` counts the first name, which is the unit the frequency arm shares. Surnames are always unique.
+- **Cross-field uniqueness.** Cities, first names and surnames are counted as one pool of strings, so a city that reappears as someone's surname counts as shared.
 
 ### `fillers.jsonl`
 
