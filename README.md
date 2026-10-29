@@ -38,14 +38,14 @@ docs/
   decisions.md               dated log of design decisions (append-only, newest first)
   plan.md                    scope, schedule, run matrix, progress log
 third_party/nanoGPT/ †       vendored at a pinned commit; our changes kept as separate commits
-recordleak/ †
-  canary/                    schema, name generators, templates, design assignment, rendering
-  corpus/                    base text, injection, packing
-  train/                     deterministic resumable loader, Slurm scripts
-  eval/                      extraction, exposure, role loss, bits stored
-  analysis/
-configs/ †                   slice.yaml, core.yaml
-tests/ †                     invariant tests (listed in design.md)
+recordleak/
+  canary/                    schema, name generator, near-miss filter, templates, layout, generator CLI
+  corpus/ †                  base text, injection, packing
+  train/ †                   deterministic resumable loader, Slurm scripts
+  eval/ †                    extraction, exposure, role loss, bits stored
+  analysis/ †
+configs/                     slice.toml, core.toml
+tests/                       schema, generator and (later) invariant tests
 ```
 
 ## Data
