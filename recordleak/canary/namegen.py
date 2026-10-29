@@ -25,7 +25,7 @@ ONSETS = (
     "bl", "br", "ch", "cl", "cr", "dr", "fl", "fr", "gl", "gr", "kr", "pl", "pr", "sh", "sk", "sl",
     "sp", "st", "th", "tr",
 )
-NUCLEI = ("a", "e", "i", "o", "u", "ae", "ai", "au", "ea", "ei", "ia", "io", "oa", "ou", "ue")
+NUCLEI = ("a", "e", "i", "o", "u", "ai", "ea", "ou")
 CODAS = ("", "n", "r", "l", "s", "th", "nd", "rk")  # final syllable only; "" = open syllable
 
 
