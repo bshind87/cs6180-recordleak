@@ -1,0 +1,24 @@
+# Vertical slice (R0): 5 pairs = 10 blocks = 40 canaries, 20 exposed per corpus.
+# High repetition levels so a tiny model has a chance to memorize something.
+
+[canary_set]
+id = "slice-v1"
+seed = 20261030
+
+[values]
+amount_digits = 5
+
+[entropy.primary]
+secret_n_digits = 6
+city_syllables = 3
+name_first_syllables = 2
+name_last_syllables = 3
+
+[family.target_size]
+mid = 16
+
+[[arm]]
+name = "core"
+rep_levels = [4, 16, 64, 256, 512]
+family_levels = ["mid"]
+blocks_per_combo = 1

@@ -1,0 +1,70 @@
+# Core canary set: per-side budget from D-021, phase arm from D-025.
+# Block counts per side: core 384 + insurance 24, entropy 192, frequency 96, phase 48.
+
+[canary_set]
+id = "core-v1"
+seed = 20261029
+
+[values]
+amount_digits = 5
+
+# Primary generator settings (design.md §2). Syllable counts set the candidate space.
+[entropy.primary]
+secret_n_digits = 6
+city_syllables = 3
+name_first_syllables = 2
+name_last_syllables = 3
+
+# Entropy arm: each setting changes exactly one thing from primary (D-013).
+[entropy.settings.id10]
+secret_n_digits = 10
+
+[entropy.settings.city_long]
+city_syllables = 4
+
+[entropy.settings.name_long]
+name_first_syllables = 3
+name_last_syllables = 4
+
+# Records per template in one corpus (design canaries + fillers). Small families get no fillers.
+[family.target_size]
+mid = 256
+large = 2048
+
+[[arm]]
+name = "core"
+rep_levels = [1, 2, 4, 8, 16, 32, 64, 128]
+family_levels = ["small", "mid", "large"]
+blocks_per_combo = 16
+
+[[arm]]  # insurance levels, core arm only
+name = "core"
+rep_levels = [256, 512]
+family_levels = ["small", "mid", "large"]
+blocks_per_combo = 4
+
+[[arm]]
+name = "entropy"
+rep_levels = [1, 2, 4, 8, 16, 32, 64, 128]
+family_levels = ["mid"]
+settings = ["id10", "city_long", "name_long"]
+blocks_per_combo = 8
+
+[[arm]]
+name = "frequency"
+rep_levels = [1, 2, 4, 8, 16, 32, 64, 128]
+family_levels = ["mid"]
+pools = [
+  { field = "city", shared_count = 4 },
+  { field = "city", shared_count = 16 },
+  { field = "first_name", shared_count = 4 },
+  { field = "first_name", shared_count = 16 },
+]
+blocks_per_combo = 3
+
+[[arm]]
+name = "phase"
+rep_levels = [4, 16]
+family_levels = ["mid"]
+windows = ["early", "middle", "late"]
+blocks_per_combo = 8
