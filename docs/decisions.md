@@ -12,6 +12,27 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-014 · 2026-10-29 · Capacity-regime run dropped; Unknown 9 becomes a reported covariate (supersedes D-012)
+
+**Decision.** No run varies capacity regime, and O-7 is closed. Unknown 9 is kept in two forms:
+- **A reported covariate.** Each run reports bits stored against the capacity estimate of 3.6 × parameters (Morris et al.).
+- **An opportunistic analysis.** Across evaluation checkpoints, whether extraction rises monotonically or peaks and declines, broken out by format.
+
+All configurations are stated as past capacity saturation (proposal L-3).
+
+**Alternatives considered.**
+- Keep the one extra run from D-012, with the corpus shrunk at fixed model size, either at one epoch (fewer tokens) or over several epochs (the same tokens repeated).
+- Vary model size instead (already out of scope, D-001).
+
+**Reasoning.**
+- **The boundary isn't where D-012 assumed.** It is the dataset's information content in bits measured against capacity, not a ratio of tokens to parameters. A billion tokens of English carry far more bits than the capacity of any model size in this project, so no configuration straddles the boundary.
+- **No construction reaches the under-capacity regime.** Shrinking the corpus at one epoch leaves the model undertrained and changes the number of optimization steps. Repeating it over *n* epochs makes *n* the smallest repetition count possible. That cuts off the low end of the dose–response curve, which is exactly where the threshold lives, and no corpus layout can avoid it because every document is visited every epoch.
+- **Morris et al. avoid the problem only because their canaries are their whole dataset.** Here the canaries are a small fraction of the corpus, so corpus size and dose cannot be varied independently.
+
+**Driven by.** Review of rev 2 Unknown 9 (tokens per parameter is not the boundary); §2 Unknown 9; §3; §13 L-3. Closes design.md O-7.
+
+---
+
 ## D-013 · 2026-10-29 · Entropy and frequency are separate arms; value pools are never used to vary entropy
 
 **Decision.** Entropy and value frequency are manipulated independently, in separate, labelled arms, and never through the same knob.
