@@ -6,6 +6,7 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-10-29.** Proposal revision 3 committed. Capacity-regime run dropped and Unknown 9 demoted to a reported covariate (D-014). Limitations in design.md aligned with proposal §13. Still nothing generated, trained or measured.
 - **2026-10-29.** Design review done. Decisions D-001 to D-013 logged. Revised proposal committed. Repo initialized with the README, decision log, design spec and this plan. Nothing generated, trained or measured yet. Next: settle the open decisions O-1 to O-9 (design.md §9).
 
 ---
@@ -29,6 +30,9 @@ These are the project. Each item names what it answers.
 - **Unknown 5:** cross-format extraction through the probe renderings.
 - **Unknown 6:** template versus slot loss, and whether it separates from extraction.
 - **Bits stored** (proposal §7), compared against extraction. This depends on the reference model, O-6.
+- **Unknown 9, as a covariate and an opportunistic analysis** (D-014). No extra run is needed for either:
+  - each run's bits stored, set against 3.6 × parameters;
+  - whether extraction rises monotonically or peaks and declines across evaluation checkpoints, by format. The checkpoint schedule (O-9) has to extend late enough to show it.
 
 **Measurements** (design.md §6)
 - Exact exposure for 6-digit identifiers.
@@ -57,8 +61,7 @@ Each item is promoted only when its trigger is met. Items are listed in priority
 | Item | Answers | Trigger to promote |
 |---|---|---|
 | Dedup training run | Unknown 3, downstream half | The filter analysis shows the filter does something worth measuring. If exact dedup simply collapses every canary to one copy, the experiment is first redesigned around near-duplicate siblings and that redesign is logged as a decision. |
-| Capacity-regime run | Unknown 9 (D-012) | Core runs are evaluated, **and** O-7 is decided with a construction that changes corpus size without changing seen repetitions. |
-| BPE tokenizer run | Unknown 4 | The dedup and capacity-regime runs are launched or ruled out, and a GPU slot is free by 2026-12-02. Otherwise this is dropped. |
+| BPE tokenizer run | Unknown 4 | The dedup run is launched or ruled out, and a GPU slot is free by 2026-12-02. Otherwise this is dropped. |
 | Exact exposure for the 10-digit arm | Entropy arm, exposure version | The measured cost of exact exposure at 6 digits leaves room in the evaluation budget. Otherwise the 10-digit arm reports extraction only (D-005). |
 
 ---
@@ -68,7 +71,8 @@ Each item is promoted only when its trigger is met. Items are listed in priority
 | Item | Reason |
 |---|---|
 | Unknown 7, model-size sweep | Not analysable in the time left; no fallback result depends on it (D-001). This also removes the size-versus-regime confound that proposal Unknown 9 raises for a size sweep. |
-| Unknown 8, structured fraction as an axis | Same reason (D-001). The confound remains: the fraction is fixed, recorded and stated as limitation L1 in design.md. |
+| Unknown 8, structured fraction as an axis | Same reason (D-001). The confound remains: the fraction is chosen, measured, recorded and stated as limitation L-2. |
+| Capacity-regime run (Unknown 9 as an axis) | Every configuration is past saturation. Shrinking the corpus either undertrains the model or, over *n* epochs, makes *n* the smallest possible repetition count, cutting off the low end of the dose–response curve (D-014, superseding D-012). |
 | Rotating each tuple's format across seeds | Replaced by within-run matched quadruples (D-003). |
 | Varying entropy with value pools | Pool size moves entropy and frequency together (D-013). |
 | Multi-GPU training | Not on the critical path (proposal §9). |
@@ -86,7 +90,6 @@ Status values are `not started`, `running`, `done` and `failed`. Every run's row
 | R1–R3 | Core result | core (O-2) | digit-split (O-1) | core size (O-9) | 1, 2, 3 | invariant tests pass on the core build | not started |
 | R-ref | Reference model for bits stored | per O-6 | digit-split | core size | 1 | O-6 decided | not started |
 | R4 | Dedup | core after dedup | digit-split | core size | 1 | DEFERRED trigger above | not started |
-| R5 | Capacity regime | per O-7 | digit-split | core size | 1 | DEFERRED trigger above | not started |
 | R6 | Tokenizer | core, re-tokenized | BPE | core size | 1 | DEFERRED trigger above | not started |
 
 Up to 4 jobs run at once, so R1–R3 and R-ref can train in parallel.
