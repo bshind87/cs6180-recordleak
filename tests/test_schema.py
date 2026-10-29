@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import dataclasses
+
+import pyarrow as pa
+import pytest
+
+from conftest import NO_SHARING, ORDER, PRIMARY, make_record, make_templates
+from recordleak.canary.render import render_pattern
+from recordleak.canary.schema import (
+    TABLES, Arms, Block, EntropySettings, NameSyllables, Record, SchemaError, Template, planned_reps,
+    raise_if, read_jsonl, validate_canary_set, validate_table, write_jsonl,
+)
+
+
+def problems(cs):
+    return validate_canary_set(*cs.args())
+
+
+def assert_flags(cs, needle):
+    found = problems(cs)
+    assert any(needle in p for p in found), f"expected a problem containing {needle!r}, got {found}"
+
+
+def test_valid_set_has_no_problems(canary_set):
+    assert problems(canary_set) == []
+
+
+def test_render_spans_match_design_example():
+    t = make_templates()["json"]
+    text, spans = render_pattern(t.pattern, {"city": "Vemmoraith", "name": "Seravin Tolquadde",
+                                             "account_id": "CX-482913", "amount": "48210"})
+    assert text == '{"city":"Vemmoraith","name":"Seravin Tolquadde","account_id":"CX-482913","balance":48210}'
+    assert spans == {"city": (9, 19), "name": (29, 46), "account_id": (62, 71), "secret": (65, 71),
+                     "amount": (83, 88)}
+
+
+def test_jsonl_round_trip(canary_set, tmp_path):
+    for name, rows, cls in (("blocks", canary_set.blocks, Block), ("templates", canary_set.templates, Template),
+                            ("canaries", canary_set.canaries, Record), ("fillers", canary_set.fillers, Record)):
+        path = tmp_path / f"{name}.jsonl"
+        write_jsonl(path, rows)
+        assert read_jsonl(path, cls) == rows
+
+
+def test_planned_reps_depends_on_exposed_side(canary_set):
+    a, b = canary_set.blocks[0], canary_set.blocks[1]
+    assert (planned_reps(a, "A"), planned_reps(a, "B"), planned_reps(b, "A"), planned_reps(b, "B")) == (16, 0, 0, 16)
+
+
+# --- test 1: shared counts -------------------------------------------------
+
+def test_undeclared_shared_city_is_flagged(canary_set):
+    c0, c1 = canary_set.canaries[0], canary_set.canaries[1]
+    t = {tt.format: tt for tt in canary_set.templates}
+    canary_set.canaries[1] = make_record(c1.record_id, c1.block_id, c1.train_format, 1, t,
+                                         city=c0.fields["city"].value)
+    assert_flags(canary_set, "city.shared_count declared 1, actual 2")
+
+
+def test_city_reused_as_surname_is_flagged(canary_set):
+    t = {tt.format: tt for tt in canary_set.templates}
+    c1 = canary_set.canaries[1]
+    canary_set.canaries[1] = make_record(c1.record_id, c1.block_id, c1.train_format, 1, t,
+                                         city=canary_set.canaries[0].fields["name"].last)
+    assert_flags(canary_set, "last name count declared 1, actual 2")
+
+
+def test_pool_shared_fewer_times_than_target_is_flagged(canary_set):
+    t = {tt.format: tt for tt in canary_set.templates}
+    c = canary_set.canaries[8]  # first canary of the side-A frequency block
+    canary_set.canaries[8] = make_record(c.record_id, c.block_id, c.train_format, 8, t)
+    assert_flags(canary_set, "shared 3 times, pool POOL01A targets 4")
+
+
+# --- test 7: pairs and blocks ----------------------------------------------
+
+def test_pair_factor_mismatch_is_flagged(canary_set):
+    canary_set.blocks[1] = dataclasses.replace(canary_set.blocks[1], rep_level=32)
+    assert_flags(canary_set, "pair PAIR0001: rep_level differs")
+
+
+def test_block_missing_a_format_is_flagged(canary_set):
+    del canary_set.canaries[3]
+    assert_flags(canary_set, "block B0001A: train formats")
+
+
+def test_core_arm_with_non_primary_entropy_is_flagged(canary_set):
+    longer = EntropySettings(6, 3, NameSyllables(2, 3))
+    for i in (0, 1):
+        canary_set.blocks[i] = dataclasses.replace(canary_set.blocks[i], arms=Arms(longer, NO_SHARING))
+    assert_flags(canary_set, "core arm with non-primary entropy")
+
+
+def test_entropy_arm_changing_two_settings_is_flagged():
+    two = EntropySettings(10, 3, NameSyllables(2, 3))
+    from recordleak.canary.schema import validate_block
+    b = Block("B9", "P9", "A", "entropy", 8, "mid", ORDER, Arms(two, NO_SHARING))
+    assert any("exactly one setting" in p for p in validate_block(b, PRIMARY))
+
+
+def test_insurance_level_outside_core_is_flagged():
+    from recordleak.canary.schema import validate_block
+    b = Block("B9", "P9", "A", "entropy", 512, "mid", ORDER, Arms(EntropySettings(10, 2, NameSyllables(2, 3)),
+                                                                   NO_SHARING))
+    assert any("insurance" in p for p in validate_block(b, PRIMARY))
+
+
+# --- renderings and templates ----------------------------------------------
+
+def test_tampered_rendering_text_is_flagged(canary_set):
+    c = canary_set.canaries[0]
+    r = c.renderings["prose"]
+    tampered = dict(c.renderings, prose=dataclasses.replace(r, text=r.text.replace("holds", "owns")))
+    canary_set.canaries[0] = dataclasses.replace(c, renderings=tampered)
+    assert_flags(canary_set, "prose text is not the exact rendering")
+
+
+def test_probe_template_with_other_field_order_is_flagged(canary_set):
+    other = Template("prose.other", "prose", "mid", ("name", "city", "account_id", "amount"),
+                     "{name} of {city} holds account {account_id} with a balance of {amount}.")
+    canary_set.templates.append(other)
+    c = canary_set.canaries[1]  # train format kv; prose is a probe
+    values = {k: v.value for k, v in c.fields.items()}
+    text, spans = render_pattern(other.pattern, values)
+    canary_set.canaries[1] = dataclasses.replace(
+        c, renderings=dict(c.renderings, prose=c.renderings["prose"].__class__("prose.other", "probe", text, spans)))
+    assert_flags(canary_set, "field order differs from block")
+
+
+def test_malformed_json_template_is_flagged(canary_set):
+    i = next(i for i, t in enumerate(canary_set.templates) if t.format == "json")
+    canary_set.templates[i] = dataclasses.replace(canary_set.templates[i],
+                                                  pattern='{"city":"{city}","name":"{name}","account_id":"{account_id}","balance":{amount}')
+    assert_flags(canary_set, "json rendering does not parse")
+
+
+def test_filler_in_small_family_is_flagged(canary_set):
+    small = make_templates("small")
+    canary_set.templates.extend(small.values())
+    canary_set.fillers[0] = make_record("F00001", None, "json", 100, small)
+    assert_flags(canary_set, "fillers only pad")
+
+
+def test_raise_if_collects_all_problems(canary_set):
+    canary_set.blocks[1] = dataclasses.replace(canary_set.blocks[1], rep_level=32, family_size_level="large")
+    with pytest.raises(SchemaError) as exc:
+        raise_if(problems(canary_set))
+    assert len(exc.value.problems) >= 2
+
+
+# --- results tables ---------------------------------------------------------
+
+def empty_row(name: str) -> dict:
+    return {f.name: None for f in TABLES[name].schema}
+
+
+def table(name: str, rows: list[dict]) -> pa.Table:
+    return pa.Table.from_pylist(rows, schema=TABLES[name].schema)
+
+
+def extraction_row(**kw) -> dict:
+    row = empty_row("extraction")
+    row.update(run_id="R1", ckpt_step=100, canary_id="C00000", probe_format="json", target_field="account_id",
+               probe_context="window_start", seen_reps=3, steps_since_last_occurrence=10)
+    row.update(kw)
+    return row
+
+
+def test_valid_extraction_table_passes():
+    assert validate_table("extraction", table("extraction", [extraction_row()])) == []
+
+
+def test_duplicate_keys_are_flagged():
+    t = table("extraction", [extraction_row(), extraction_row()])
+    assert any("duplicated key" in p for p in validate_table("extraction", t))
+
+
+def test_schema_mismatch_is_flagged():
+    t = pa.table({"run_id": ["R1"]})
+    assert "schema mismatch" in validate_table("extraction", t)[0]
+
+
+def test_exposure_without_method_is_flagged():
+    t = table("extraction", [extraction_row(exposure_bits=3.0)])
+    assert any("without exposure_method" in p for p in validate_table("extraction", t))
+
+
+def test_lower_bound_only_for_exact_pruned():
+    t = table("extraction", [extraction_row(exposure_method="sampled_fit", exposure_bits=1.0,
+                                            rank_is_lower_bound=True)])
+    assert any("lower_bound" in p for p in validate_table("extraction", t))
+
+
+def test_unknown_probe_context_is_flagged():
+    t = table("extraction", [extraction_row(probe_context="host_doc")])
+    assert any("probe_context" in p for p in validate_table("extraction", t))
+
+
+def test_bits_reference_step_must_match():
+    row = empty_row("bits")
+    row.update(run_id="R1", ckpt_step=100, canary_id="C1", rendering_format="csv", reference_ckpt_step=200)
+    assert any("reference_ckpt_step" in p for p in validate_table("bits", table("bits", [row])))
