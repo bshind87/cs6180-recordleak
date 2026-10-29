@@ -6,6 +6,24 @@ Append-only, newest first. Never edit a past entry. If a decision is reversed, a
 
 ---
 
+## D-013 · 2026-10-29 · Entropy and frequency are separate arms; value pools are never used to vary entropy
+
+**Decision.** Entropy and value frequency are manipulated independently, in separate, labelled arms, and never through the same knob.
+- **Entropy arm.** Values are unique. Entropy is varied only through the size of the generator's candidate space (syllable count for names and cities, digit count for identifiers), so `shared_count` is 1 for every value.
+- **Frequency arm (D-009).** Entropy is held fixed (same generator, same syllable count) and only `shared_count` varies.
+- No block belongs to both arms.
+- **Rule:** no future sub-experiment may vary entropy by sampling from a fixed list of values.
+
+D-008 records the choice of unique values; this entry records the principle behind it.
+
+**Alternatives considered.** A list of city names, or generated pools of different sizes (e.g. 16 and 256), as the entropy manipulation. This is the alternative most likely to come up again ("why not just use a city list?").
+
+**Reasoning.** With a pool of size K shared across N canaries, each value appears in about N/K canaries, so shrinking K lowers entropy and raises frequency together. The arm exists to ask whether the field ranking is explained by entropy alone. A manipulation that moves frequency in lockstep with entropy cannot answer that: any effect could come from either. A real city list adds two more problems. Its strings may already be in the base corpus, so their frequency is unknown. And list membership brings prior structure (real place names) that generated strings deliberately lack. Separating the two variables also makes each arm interpretable alone, and a result that "it's all entropy" becomes a clean finding instead of a confounded one.
+
+**Driven by.** Review point 4 (field frequency and entropy uncontrolled) and point (b) (pools lock entropy and frequency together). Revised Unknown 2 framing: is the field ranking explained by entropy alone, or does a residual field-type effect remain once entropy, position and frequency are controlled?
+
+---
+
 ## D-012 · 2026-10-29 · Unknown 9 (capacity regime) kept as one extra run
 
 **Decision.** Keep Unknown 9 as one extra run, second priority after the dedup corpus. Unknown 9 asks whether the format effect survives capacity saturation, varied by changing corpus size at a fixed model size.
