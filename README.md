@@ -54,4 +54,5 @@ Every canary is fully synthetic: invented names and fictional cities, filtered a
 
 ## Status
 
-Design settled; nothing generated, trained or measured yet. Current state and schedule: [plan.md](docs/plan.md).
+Design and schema agreed; open decisions O-1 to O-9 ([design.md §9](docs/design.md#9-open-decisions)) pending. Nothing generated, trained or measured yet.
+Progress log, scope and schedule: [plan.md](docs/plan.md).
