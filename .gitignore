@@ -9,3 +9,5 @@ runs/
 
 # rendered documents are build artifacts; markdown is the source
 docs/*.pdf
+.pytest_cache/
+*.egg-info/
