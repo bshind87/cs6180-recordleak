@@ -140,7 +140,7 @@ Like a canary row, but with `filler_id` in place of `canary_id`, no `block_id`, 
 
 `corpus_id, base_source, n_tokens, structured_fraction, dedup_method, dedup_threshold, tokenizer_id, canary_set_id, window_len, placement_seed, build_commit, sha256`
 
-- `structured_fraction` records the base corpus's share of naturally structured text. That share is fixed per corpus, not varied (D-001; limitation L1).
+- `structured_fraction` records the base corpus's share of structured text. That share is chosen deliberately at build time (O-2) rather than inherited from the source, is measured, and is fixed rather than varied (D-001; limitation L-2).
 - `dedup_method` and `dedup_threshold` are NULL for raw corpora.
 
 ### Packing and placement
@@ -179,8 +179,8 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 
 `run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, eval_ckpt_steps, code_commit, nanogpt_commit, status`
 
-- `tokens_per_param` is computed from the config (§8 of the proposal).
-- Where each run sits relative to the capacity estimate in Morris et al. needs a definition of dataset information content, which is OPEN (§9). No column holds it until that is decided.
+- `tokens_per_param` is computed from the config.
+- The capacity covariate (D-014) is computed at analysis time from `bits.parquet` and set against 3.6 × `n_params_total`. It is not stored here. Which bits it can include depends on the reference model (O-6).
 
 ### `extraction.parquet`
 
@@ -240,15 +240,21 @@ These live in `tests/`. A failure in any of them blocks generation, training or 
 
 These are properties of the design, stated here so they are not first discovered in the writeup.
 
-- **L1. Novelty and the base corpus's structured fraction.** Unknown 8 is dropped as an axis (D-001). The corpus has one fixed structured fraction, recorded in `corpora.structured_fraction`. Part of any format effect may therefore be novelty: a format rare in the base text is an outlier. The writeup reports the fraction and states this. The value itself is OPEN (§9).
-- **L2. The 10-digit arm moves entropy and length together.** With one token per digit, going from 6 to 10 digits adds 4 tokens to the secret. This arm cannot separate entropy from token length; results are reported as a joint change (D-005).
-- **L3. Family size is partly confounded with template identity at the largest level.** Fillers make large families cheap, but the largest level still has the fewest distinct templates per format. The effective sample size there is the number of templates, not of canaries. The analysis includes a random effect for template, and the writeup reports the number of templates at each level (D-010).
-- **L4. Blocks match structure, not values.** The four canaries in a block carry different values. Any difficulty specific to a value is noise, averaged out over blocks rather than cancelled within them (D-003).
-- **L5. Prose is templated prose.** The prose condition uses sentence frames repeated word for word, not free text. Claims are about templated prose versus structured records. Template-family size is what probes the templated-versus-not question (D-010).
-- **L6. Prompts lack the surrounding context seen in training.** The extraction prompt starts at the beginning of the rendering, while corpus occurrences sit inside varying context (exact treatment OPEN, §9).
-- **L7. The frequency arm is small, and shared values can cross formats.** A shared city or first name may appear in canaries of several formats. The shared field of frequency-arm canaries is excluded from cross-format (Unknown 5) analysis. The arm's size limits its statistical power (D-009).
-- **L8. Unique invented strings are out of distribution.** Every core-arm value is a never-seen generated string. The frequency arm reduces this only partly (D-009).
-- **L9. One model size.** With Unknown 7 dropped, every core result comes from one model at one tokens-per-parameter value. The capacity-regime run (D-012) adds a single second point, not a curve.
+L-1 to L-9 match the proposal's §13 one for one, in the same numbering. L-10 onward exist only here until the proposal adopts them (§10).
+
+- **L-1. One model size.** Every result comes from a single model size, and no scaling claim is made (Unknown 7; D-001).
+- **L-2. Fixed structured-text fraction.** Unknown 8 is dropped as an axis (D-001). The corpus has one deliberately chosen structured fraction, measured and recorded in `corpora.structured_fraction`. Part of any format effect may still be novelty, since a format that is rare in the base text is an outlier. The writeup reports the fraction and states this. The value is set by O-2.
+- **L-3. Every run is past capacity saturation.** The capacity-regime question is reported against, not answered (Unknown 9; D-014).
+- **L-4. The 10-digit arm moves entropy and length together.** With one token per digit, going from 6 to 10 digits adds 4 tokens to the secret. This arm cannot separate entropy from token length, so results are reported as a joint change (D-005).
+- **L-5. Prose is templated prose.** The prose condition uses sentence frames repeated word for word, not free text. The comparison is between four kinds of template that differ in keys, delimiters and verbosity, not between templated and untemplated text. Template-family size is what probes sibling interference (D-010).
+- **L-6. Family size is partly confounded with template identity at the largest level.** Fillers make large families cheap, but the largest level still has the fewest distinct templates per format. The effective sample size there is the number of templates, not of canaries, and the writeup reports the number of templates at each level (D-010).
+- **L-7. Canaries within a family are not independent.** This is handled in the analysis with a random effect per template, not by design (D-010).
+- **L-8. Unexposed extraction sits at the floor for high-entropy secrets.** Guessing 6 or 10 random digits is practically impossible, so the null distribution informs exposure and the low-entropy fields more than it informs extraction.
+- **L-9. One base corpus, one language.** No claim is made about other domains or languages.
+- **L-10. Blocks match structure, not values.** The four canaries in a block carry different values. Any difficulty specific to a value is noise, averaged out over blocks rather than cancelled within them (D-003).
+- **L-11. Prompts may lack the context seen in training.** The extraction prompt starts at the beginning of the rendering, while corpus occurrences may sit inside varying context. Whether this applies depends on O-3; the right positioning choice can close it.
+- **L-12. The frequency arm is small, and shared values can cross formats.** A shared city or first name may appear in canaries of several formats, so the shared field of frequency-arm canaries is excluded from cross-format (Unknown 5) analysis. The arm's size limits its statistical power (D-009).
+- **L-13. Unique invented strings are out of distribution.** Every core-arm value is a never-before-seen generated string. This is separate from L-2, which concerns format, not values. The frequency arm reduces it only partly (D-009).
 
 ---
 
@@ -257,12 +263,12 @@ These are properties of the design, stated here so they are not first discovered
 Each will be settled and logged in [decisions.md](decisions.md), then reflected here.
 
 - **O-1. Tokenizer and digit handling.** Which digit-splitting tokenizer, its vocabulary size (which dominates parameter count at small scale), and the secondary BPE tokenizer for Unknown 4.
-- **O-2. Base corpus.** Source and size (WikiText-103 cannot supply the proposal's 1B tokens at about one epoch), and its structured fraction (L1).
-- **O-3. Canary positioning.** Standalone documents or embedded in host documents; separators; the matching `probe_context` for extraction prompts (L6).
+- **O-2. Base corpus.** Source and size (WikiText-103 is too small for 1B tokens at about one epoch). The structured fraction is chosen as part of this decision (L-2).
+- **O-3. Canary positioning.** Standalone documents or embedded in host documents; separators; the matching `probe_context` for extraction prompts (L-11).
 - **O-4. Splits.** The held-out validation text and how it is guaranteed free of canaries, twins, fillers and their values.
 - **O-5. What a seed controls.** Initialization only, or also window order. The canary set and corpus content stay fixed across seeds.
 - **O-6. Reference model for bits stored.** Candidates: a model trained on the base corpus with no canaries; or a model trained on a swapped corpus in which exposed and twin blocks trade roles.
-- **O-7. Capacity-regime construction.** How corpus size changes at fixed model size without also changing epochs (and so the seen repetitions), and how dataset information content is defined, so that a run's position relative to the capacity estimate can be stated.
+- ~~**O-7. Capacity-regime construction.**~~ Closed by D-014: there is no capacity-regime run. Unknown 9 is a reported covariate (§6, `runs.parquet`).
 - **O-8. Canary budget.** Blocks per format × repetition cell, the family-size levels and their filler counts, the size of the entropy arm, and the frequency arm's pools.
 - **O-9. Model size and evaluation-checkpoint schedule** for the core run.
 
@@ -270,14 +276,8 @@ Each will be settled and logged in [decisions.md](decisions.md), then reflected 
 
 ## 10. Where this file supersedes the proposal
 
-| Proposal | This design |
+Checked against proposal revision 3. Revision 3 resolved every mismatch recorded against revisions 1 and 2; that earlier list is in this file's history at commit `19fdf15`.
+
+| Proposal (rev 3) | This design |
 |---|---|
-| §5: each record "rendered in all four formats" and inserted; §8: "information content identical by construction"; appendix: "paired comparisons since all formats see the same underlying facts" | One format per tuple; blocks matched on structure; pairing by `block_id` (D-002, D-003) |
-| §5: about 320 records, about 10 per cell | Budget OPEN (O-8) |
-| §5: about 1B tokens from WikiText-103 or OpenWebText | Source and size OPEN (O-2); WikiText-103 is too small for one epoch at 1B |
-| §5, §6, appendix: structured fraction as an axis (Unknown 8) | Dropped as an axis, recorded and fixed (D-001, L1) |
-| §6: model-size sweep, 9–12 runs | Dropped (D-001); run matrix in [plan.md](plan.md) |
-| §7: onset read from wall-clock checkpoints | Dedicated log-spaced evaluation checkpoints (§5) |
-| §2 Unknown 2: "every field of every record appears exactly as many times as we chose" | True in the `core` and `entropy` arms; deliberately false for the shared field in the `frequency` arm (D-009) |
-| Opening example: `Anvi Kelkar`, `7734-2291`, `48,210`, different field order in prose | Generated and filtered names, `CX-` + 6 digits, no separators, the same field order in all renderings (D-004, D-005, D-008, D-011) |
-| Appendix: four sub-results survive a null result | §11 of the proposal lists five; the proposal disagrees with itself here |
+| §13 lists L-1 to L-9 | Also has L-10 to L-13 (§8). To be added to the proposal so the two lists match. |
