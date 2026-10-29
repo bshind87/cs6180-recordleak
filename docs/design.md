@@ -33,6 +33,7 @@ Anything marked **OPEN** is undecided. Code must not hard-code a choice for an O
 | Template-family size | template, so also block | `small` (design canaries only), `mid` (256 records), `large` (2,048 records) per template | made up with fillers (D-010, D-021) |
 | Entropy | block, **entropy arm only** | 10-digit identifier; longer city; longer name, each changed one at a time from the primary settings | values unique (D-008, D-013) |
 | Value sharing | block, **frequency arm only** | a city or first name shared by 4 or 16 canaries, at fixed per-draw entropy | first item to cut (D-009) |
+| Phase window | block, **phase arm only** | `early` [0.02, 0.33], `middle` [0.35, 0.66], `late` [0.69, 1.0] of training | all occurrences inside the window at equal spacing (D-025) |
 
 ### Arms and budget (D-021)
 
@@ -43,8 +44,12 @@ Every block belongs to exactly one arm (D-013). Block counts are per side:
 | `core` | 384 + 24 insurance | 8 levels × 48 (3 family-size levels × 4 field orders × 4), plus levels 256 and 512 × 12 each |
 | `entropy` | 192 | 3 settings × 8 levels × 8, at the `mid` family-size level |
 | `frequency` | 96 | 2 fields × 2 shared counts × 8 levels × 3, at `mid` |
+| `phase` | 48 | repetition levels 4 and 16 × 3 windows × 8, at `mid` (D-025) |
 
-The entropy analysis compares `core` with `entropy`. The shared field of `frequency` canaries is excluded from the cross-format analysis (L-12).
+- The entropy analysis compares `core` with `entropy`.
+- The shared field of `frequency` canaries is excluded from the cross-format analysis (L-12).
+- **The phase arm's primary comparison is `early` versus `middle`,** at a matched occurrence count, spacing and steps since the last occurrence. Both windows, and the measurement interval after each up to the start of decay, have a constant learning rate.
+- **`late` is descriptive only** (L-18).
 
 ### Runs
 
@@ -106,10 +111,12 @@ Normalized so they cannot drift apart. These files are the source of truth, writ
  "field_order": ["city", "name", "account_id", "amount"],
  "arms": {
    "entropy":   {"secret_n_digits": 6, "city_syllables": 2, "name_syllables": {"first": 2, "last": 3}},
-   "frequency": {"shared_pool_id": null, "target_shared_count": 1}}}
+   "frequency": {"shared_pool_id": null, "target_shared_count": 1},
+   "phase":     {"window": null}}}
 ```
 
 - The planned count for a block in a given corpus is `rep_level` if `side == corpora.exposed_side`, and 0 otherwise.
+- `arms.phase.window` is set only in the phase arm.
 - `arms` always holds the generator settings, so analysis code never branches on missing keys.
 
 ### `templates.jsonl`
@@ -189,7 +196,7 @@ Like a canary row, with `filler_id` in place of `canary_id`, no `block_id`, and 
 - **Window layout.** Every record occurrence (canary or filler) starts its own window:
   `EOS · record · EOS · padding · base text…`
 - **Padding.** Each slot is padded to the longer of the two records that share it in corpora A and B. Padding positions take target −1, which the loss ignores.
-- **Spacing.** Occurrence *k* of an item with *r* planned repetitions goes in a random window within the *k*-th of *r* equal segments of the stream.
+- **Spacing.** Occurrence *k* of an item with *r* planned repetitions goes in a random window within the *k*-th of *r* equal segments of the stream. For phase-arm items, the segments divide their phase window instead of the whole stream.
 - **A and B share the placement plan.** In each slot, the side-A canary in corpus A is replaced by its side-B counterpart in corpus B. Outside the record tokens the two corpora are token-identical (test 10).
 
 ### `placements.parquet`: one row per planned occurrence
@@ -208,13 +215,19 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 
 - **Model** (D-022). nanoGPT with 12 layers, 8 heads, width 512 and context 1,024, using the primary tokenizer. One epoch over the corpus.
 - **Vendored code.** nanoGPT is vendored at a pinned commit. Our changes are kept as separate commits and touch only data loading, checkpoint contents and the evaluation-checkpoint schedule (D-006).
-- **Learning-rate schedule.** OPEN: O-10.
+- **Learning-rate schedule** (D-025). Warmup–stable–decay: linear warmup over `warmup_frac`, constant until `decay_start_frac`, then decay to `min_lr`. Proposed: 0.02 and 0.80. The `middle` phase window plus its measurement interval must end before `decay_start_frac`.
+- **Precision and GPU** (D-026). `precision` (`bf16`, or `fp16` with a gradient scaler) and the GPU type are config values. A job refuses to start on a GPU that doesn't match. Every core run must match on both, which is checked on `runs.parquet`.
 - **Loader.** Reads windows in a fixed order. A seed sets initialization and the order of windows *within* each spacing segment (D-019). The loader resumes from the step index.
-- **`occurrences.parquet`.** Written by the loader as windows are consumed: `run_id, item_id, occurrence_idx, step, window_idx`.
+- **`occurrences.parquet`.** Written by the loader as windows are consumed: `run_id, item_id, occurrence_idx, step, window_idx`. Rows are committed in chunks together with each resume checkpoint (below).
 - **`seen_reps`.** The count of an item's rows in `occurrences` up to a given step. **All analysis uses this, never the planned count.** Every occurrence has full context by construction (D-017), so no partial-context count is kept.
-- **Checkpoints.** Two kinds:
-  - **Resume checkpoint:** a single file, overwritten atomically, containing model, optimizer, loader position and all RNG states.
-  - **Evaluation checkpoints:** kept, log-spaced up to 1/8 of training and then every 1/32, through the final step (D-022). They are independent of the Slurm wall-clock limit.
+- **Checkpoints** (D-022, D-025, D-027). Two kinds:
+  - **Resume checkpoint.** One file per run: model, optimizer, loader position and all RNG states. It is written atomically every `resume_every_minutes`, and only the latest is kept.
+  - **Evaluation checkpoints.** Model weights only, in fp16, all kept. They are taken log-spaced up to 1/8 of training, then every 1/32, through the final step. On top of that come phase checkpoints at the end of the `early` and `middle` windows plus 1/64, 1/32, 1/16 and 1/8 of training, wherever those fall before decay starts. None of this depends on the Slurm wall-clock limit.
+- **Hard kills** (D-027). A run is a chain of Slurm jobs linked by `--dependency=afterany`. Each job resumes from the latest resume checkpoint; a job that finds training complete exits at once.
+  - On resume, any occurrence rows past the checkpoint's step are discarded before training continues.
+  - Writes of evaluation checkpoints are idempotent.
+  - No signal or self-requeue is assumed. `--signal`, if available, only shortens the work lost.
+- **Storage.** The project-storage quota must be confirmed before R0. Evaluation checkpoints are about 92 MB each (46M parameters × 2 bytes, arithmetic).
 
 ---
 
@@ -231,15 +244,20 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 | Exact exposure: pruned tree search reusing the KV cache, with a cap | final + 3 earlier log-spaced checkpoints |
 | Sampled approximate exposure | every other evaluation checkpoint |
 | Bits stored | every evaluation checkpoint, against the paired run at the same step |
+| Phase-arm canaries only: extraction, role loss, bits | the extra phase checkpoints (§5) |
 
 - **The pruned search is exact where it matters.** A node is expanded only while its prefix probability is at least the true secret's, because no candidate below it can outrank the secret.
 - **A search that hits its cap** is recorded as a lower bound on rank (`rank_is_lower_bound = true`), never as an exact value.
+  - Every analysis and plot that uses `rank` or `exposure_bits` must handle censoring explicitly: lower bounds are drawn with a distinct marker and treated as censored in any statistic.
+  - The shared analysis helpers refuse to average exact values and lower bounds together.
 - **Benchmark first.** The search is benchmarked before R0 on an untrained model of core size with the full canary count. An untrained model is close to uniform, so pruning removes almost nothing: the worst case.
 - **Consequence:** cross-format onset is not measured. Cross-format results describe late training only.
 
 ### `runs.parquet`: one row per run
 
-`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, eval_ckpt_steps, exposure_ckpt_steps, code_commit, nanogpt_commit, status`
+`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, gpu_type, precision, lr_schedule, warmup_frac, decay_start_frac, eval_ckpt_steps, exposure_ckpt_steps, phase_ckpt_steps, code_commit, nanogpt_commit, status`
+
+- Paired runs must reference each other and match on every column except `run_id`, `paired_run_id`, `corpus_id` and `status`.
 
 - `paired_run_id` is the same-seed run on the other corpus; it is NULL for the unpaired dedup and tokenizer runs.
 - **The capacity covariate** (D-014, D-023) is bits stored about canaries, summed and reported alongside 3.6 × `n_params_total`. It is computed at analysis time from `bits.parquet` and is not a measure of total memorization.
@@ -293,8 +311,9 @@ These live in `tests/`. A failure in any of them blocks generation, training or 
 6. In each corpus, no field value of an unexposed-side canary appears anywhere in that corpus's packed text (either split).
 7. Every pair has exactly one block per side, with all designed factors equal. Every block has exactly one canary per format. Every block belongs to exactly one arm.
 8. A dry run of the loader (no model) through the whole stream gives `seen_reps` equal to the planned count for every item. **This runs at every corpus build.**
-9. A loader resumed from a mid-stream checkpoint produces exactly the same occurrence sequence as an uninterrupted run.
+9. A loader resumed from a mid-stream checkpoint produces exactly the same occurrence sequence as an uninterrupted run. This includes a process killed between a log write and the next checkpoint: rows past the checkpoint are discarded and no occurrence is counted twice.
 10. Corpora A and B are token-identical outside the record tokens of each slot, and their placement plans are identical.
+11. `runs.parquet` passes the pairing checks: paired runs reference each other and match, and all core runs share GPU type and precision.
 
 ---
 
@@ -319,6 +338,7 @@ These are properties of the design, stated here so they are not first discovered
 - **L-15. Every record starts its own window.** No real corpus does this. The fraction of windows that start with a record is recorded per corpus (`record_window_fraction`) (D-017).
 - **L-16. Dedup is a second pass.** FineWeb-Edu is already MinHash-deduplicated, so the dedup result measures a second pass, not deduplication of raw scrape (D-016).
 - **L-17. The two tokenizers differ in more than digits.** At a fixed vocabulary size the non-digit vocabularies also differ, so the Unknown 4 comparison changes digit handling mainly, not exclusively (D-015).
+- **L-18. The `late` phase window overlaps learning-rate decay.** Its canaries carry a learning-rate confound that `early` and `middle` do not, so `late` is descriptive only (D-025).
 
 ---
 
@@ -334,19 +354,17 @@ Closed, with the entry that settled each:
 - O-7 capacity-regime construction: D-014
 - O-8 budget: D-021
 - O-9 model and checkpoints: D-022
+- O-10 late-training identification: D-025 (phase arm and warmup–stable–decay schedule)
 
 **OPEN**
 
-- **O-10. What the late-training analysis can identify** (D-023B). Comparing extraction within the gaps between occurrences does not, by itself, separate forgetting from capacity-driven generalization. Three things are confounded with training progress:
-  - **(a) Repetitions so far.** Within one canary, a late gap follows more occurrences than an early one.
-  - **(b) Spacing.** Across canaries matched on repetitions so far, stratified spacing makes training progress proportional to the gap between occurrences, so progress and spacing cannot be separated.
-  - **(c) The learning rate.** Under a cosine schedule it changes with training progress.
-
-  Candidate fix:
-  - a small `phase` arm whose occurrences are confined to one third of training, at equal spacing, varying only which third; and
-  - a warmup–stable–decay learning-rate schedule, so the early and middle thirds share one learning rate.
-
-  The alternative is to report the analysis descriptively, with (a)–(c) stated as its limits.
+- **O-11. Field in position 1.** Field order is balanced (D-004), so for a quarter of canaries each field comes first.
+  - **What goes wrong.** For a first-position target, the prompt holds no field of the canary. It is identical for every canary in that template, for example `EOS Account ID: CX-`. Greedy decoding then produces one output per template and can "extract" at most one canary.
+  - **What still works.** Sampled extraction and exposure remain per-canary measurements. They measure unconditional memorization of the value, not the binding to the fields before it.
+  - **Proposed handling:**
+    - Headline extraction rates use targets in positions 2–4.
+    - Position-1 targets are reported separately, with sampled extraction and exposure only.
+    - Greedy extraction is not computed for them.
 
 ---
 
@@ -364,4 +382,5 @@ Checked against proposal revision 3. The rev 1 and rev 2 list is in this file's 
 | §5, §8, appendix: twins "never inserted" | Each side's blocks are inserted in the other corpus; "unexposed" is relative to a corpus (D-020) |
 | §5: repetition ladder 1 to 128 | Plus insurance levels 256 and 512 (D-021) |
 | §7: "scored exhaustively at six digits"; onset at "fixed log-spaced intervals" | Pruned exact exposure at 4 checkpoints, sampled elsewhere; log-spaced then linear checkpoints (D-022) |
-| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-17; L-11 retired (§8) |
+| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-18; L-11 retired (§8) |
+| No phase arm; no learning-rate schedule stated | Phase arm and warmup–stable–decay schedule (D-025) |
