@@ -27,7 +27,8 @@ import pyarrow.compute as pc
 FORMATS = ("prose", "kv", "json", "csv")
 FIELDS = ("name", "city", "account_id", "amount")
 SIDES = ("A", "B")
-ARMS = ("core", "entropy", "frequency")
+ARMS = ("core", "entropy", "frequency", "phase")
+PHASE_WINDOWS = ("early", "middle", "late")  # phase arm (D-025)
 FAMILY_SIZE_LEVELS = ("small", "mid", "large")
 REP_LEVELS = (1, 2, 4, 8, 16, 32, 64, 128)
 INSURANCE_REP_LEVELS = (256, 512)  # core arm only (D-021)
@@ -38,6 +39,7 @@ RENDERING_USES = ("train", "probe")
 FILLER_FAMILY_SIZE_LEVELS = ("mid", "large")  # small families hold design canaries only (D-021)
 ROLES = ("template", "slot:name", "slot:city", "slot:secret", "slot:amount", "eos_close")
 EXPOSURE_METHODS = ("exact_pruned", "sampled_fit")
+PRECISIONS = ("bf16", "fp16")  # fp16 uses a gradient scaler (D-026)
 
 _WORD = r"[A-Z][a-z]+"
 NAME_PART_RE = re.compile(_WORD)
@@ -93,13 +95,23 @@ class FrequencySettings:
 
 
 @dataclass(frozen=True)
+class PhaseSettings:
+    window: str | None  # None outside the phase arm
+
+
+NO_PHASE = PhaseSettings(None)
+
+
+@dataclass(frozen=True)
 class Arms:
     entropy: EntropySettings
     frequency: FrequencySettings
+    phase: PhaseSettings = NO_PHASE
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Arms:
-        return cls(EntropySettings.from_dict(d["entropy"]), FrequencySettings(**d["frequency"]))
+        return cls(EntropySettings.from_dict(d["entropy"]), FrequencySettings(**d["frequency"]),
+                   PhaseSettings(**d["phase"]))
 
 
 @dataclass(frozen=True)
@@ -280,6 +292,14 @@ def validate_block(b: Block, primary: EntropySettings) -> list[str]:
         p.append(f"{w}: syllable counts must be positive")
     differs = e.differing_settings(primary)
     no_sharing = fq.shared_pool_id is None and fq.target_shared_count == 1
+    window = b.arms.phase.window
+    if b.arm == "phase":
+        if window not in PHASE_WINDOWS:
+            p.append(f"{w}: phase arm window {window!r} not in {PHASE_WINDOWS}")
+        if differs or not no_sharing:
+            p.append(f"{w}: phase arm needs primary entropy settings and no value sharing")
+    elif window is not None:
+        p.append(f"{w}: phase window {window!r} set outside the phase arm")
     if b.arm == "core":
         if differs:
             p.append(f"{w}: core arm with non-primary entropy settings {differs}")
@@ -295,7 +315,7 @@ def validate_block(b: Block, primary: EntropySettings) -> list[str]:
             p.append(f"{w}: frequency arm with non-primary entropy settings {differs} (D-013)")
         if fq.shared_pool_id is None or fq.target_shared_count < 2:
             p.append(f"{w}: frequency arm needs a shared pool and target_shared_count >= 2")
-    if b.arm in ("entropy", "frequency") and b.family_size_level != "mid":
+    if b.arm in ("entropy", "frequency", "phase") and b.family_size_level != "mid":
         p.append(f"{w}: {b.arm} arm must use the mid family-size level (D-021)")
     return p
 
@@ -495,6 +515,8 @@ def validate_canary_set(blocks: list[Block], templates: list[Template], pools: l
                 p.append(f"pair {pair_id}: {attr} differs between sides")
         if a.arms.entropy != b.arms.entropy:
             p.append(f"pair {pair_id}: entropy settings differ between sides")
+        if a.arms.phase != b.arms.phase:
+            p.append(f"pair {pair_id}: phase window differs between sides")
         fa, fb = a.arms.frequency, b.arms.frequency
         if fa.target_shared_count != fb.target_shared_count:
             p.append(f"pair {pair_id}: target_shared_count differs between sides")
@@ -613,8 +635,11 @@ TABLES: dict[str, TableSpec] = {
         ("run_id", _s), ("paired_run_id", _s), ("seed", _i64), ("data_order_seed", _i64), ("corpus_id", _s),
         ("tokenizer_id", _s), ("canary_set_id", _s), ("n_layer", _i32), ("n_head", _i32), ("n_embd", _i32),
         ("block_size", _i32), ("n_params_total", _i64), ("n_params_nonembed", _i64), ("tokens_per_step", _i64),
-        ("max_steps", _i64), ("tokens_per_param", _f64), ("eval_ckpt_steps", pa.list_(_i64)),
-        ("exposure_ckpt_steps", pa.list_(_i64)), ("code_commit", _s), ("nanogpt_commit", _s), ("status", _s),
+        ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("precision", _s),
+        ("lr_schedule", _s), ("warmup_frac", _f64), ("decay_start_frac", _f64),
+        ("eval_ckpt_steps", pa.list_(_i64)), ("exposure_ckpt_steps", pa.list_(_i64)),
+        ("phase_ckpt_steps", pa.list_(_i64)),
+        ("code_commit", _s), ("nanogpt_commit", _s), ("status", _s),
     ), ("run_id",)),
     "extraction": TableSpec(_schema(
         ("run_id", _s), ("ckpt_step", _i64), ("canary_id", _s), ("probe_format", _s), ("target_field", _s),
@@ -642,6 +667,7 @@ TABLES: dict[str, TableSpec] = {
 
 _ENUMS: dict[str, dict[str, tuple[str, ...]]] = {
     "corpora": {"exposed_side": SIDES},
+    "runs": {"precision": PRECISIONS, "lr_schedule": ("wsd",)},
     "placements": {"item_kind": ("canary", "filler")},
     "dedup_decisions": {"item_kind": ("canary_copy", "sibling", "base_doc")},
     "extraction": {"probe_format": FORMATS, "target_field": FIELDS, "probe_context": ("window_start",),
@@ -671,6 +697,8 @@ def validate_table(name: str, table: pa.Table) -> list[str]:
             p.append(f"{name}: {col} has values {sorted(bad)} outside {allowed}")
     if name == "extraction":
         p.extend(_extraction_consistency(table))
+    if name == "runs":
+        p.extend(_runs_consistency(table))
     if name == "bits":
         rows = table.select(["ckpt_step", "reference_ckpt_step"]).to_pylist()
         if any(r["reference_ckpt_step"] is not None and r["reference_ckpt_step"] != r["ckpt_step"] for r in rows):
@@ -690,4 +718,36 @@ def _extraction_consistency(table: pa.Table) -> list[str]:
             p.append(f"extraction row {i}: rank_is_lower_bound only applies to exact_pruned")
         if r["seen_reps"] == 0 and r["steps_since_last_occurrence"] is not None:
             p.append(f"extraction row {i}: steps_since_last_occurrence set for a canary never seen")
+    return p
+
+
+# Paired runs must be identical in everything except which side they expose.
+_PAIR_MUST_MATCH = ("seed", "data_order_seed", "tokenizer_id", "canary_set_id", "n_layer", "n_head", "n_embd",
+                    "block_size", "tokens_per_step", "max_steps", "gpu_type", "precision", "lr_schedule",
+                    "warmup_frac", "decay_start_frac", "eval_ckpt_steps", "exposure_ckpt_steps",
+                    "phase_ckpt_steps", "code_commit", "nanogpt_commit")
+
+
+def _runs_consistency(table: pa.Table) -> list[str]:
+    """D-020, D-026: pairs reference each other and match; all paired (core) runs share GPU type and precision."""
+    rows = {r["run_id"]: r for r in table.to_pylist()}
+    p: list[str] = []
+    for rid, r in rows.items():
+        mate_id = r["paired_run_id"]
+        if mate_id is None:
+            continue
+        mate = rows.get(mate_id)
+        if mate is None:
+            p.append(f"runs: {rid} paired with unknown run {mate_id}")
+            continue
+        if mate["paired_run_id"] != rid:
+            p.append(f"runs: {rid} -> {mate_id} is not reciprocated")
+        for col in _PAIR_MUST_MATCH:
+            if r[col] != mate[col]:
+                p.append(f"runs: {rid} and {mate_id} differ on {col}")
+    core = [r for r in rows.values() if r["paired_run_id"] is not None]
+    for col in ("gpu_type", "precision"):
+        values = sorted({str(r[col]) for r in core})
+        if len(values) > 1:
+            p.append(f"runs: paired (core) runs disagree on {col}: {values}")
     return p

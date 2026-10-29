@@ -201,3 +201,59 @@ def test_bits_reference_step_must_match():
     row = empty_row("bits")
     row.update(run_id="R1", ckpt_step=100, canary_id="C1", rendering_format="csv", reference_ckpt_step=200)
     assert any("reference_ckpt_step" in p for p in validate_table("bits", table("bits", [row])))
+
+
+# --- phase arm (D-025) and run pairing (D-020, D-026) -----------------------
+
+def test_phase_arm_block_is_valid_and_window_is_required():
+    from recordleak.canary.schema import PhaseSettings, validate_block
+    ok = Block("B9", "P9", "A", "phase", 16, "mid", ORDER, Arms(PRIMARY, NO_SHARING, PhaseSettings("early")))
+    assert validate_block(ok, PRIMARY) == []
+    missing = dataclasses.replace(ok, arms=Arms(PRIMARY, NO_SHARING))
+    assert any("phase arm window" in p for p in validate_block(missing, PRIMARY))
+
+
+def test_phase_window_outside_phase_arm_is_flagged():
+    from recordleak.canary.schema import PhaseSettings, validate_block
+    b = Block("B9", "P9", "A", "core", 16, "mid", ORDER, Arms(PRIMARY, NO_SHARING, PhaseSettings("late")))
+    assert any("outside the phase arm" in p for p in validate_block(b, PRIMARY))
+
+
+def test_pair_phase_mismatch_is_flagged(canary_set):
+    from recordleak.canary.schema import PhaseSettings
+    for i, window in ((0, "early"), (1, "middle")):
+        canary_set.blocks[i] = dataclasses.replace(canary_set.blocks[i], arm="phase",
+                                                   arms=Arms(PRIMARY, NO_SHARING, PhaseSettings(window)))
+    assert_flags(canary_set, "phase window differs between sides")
+
+
+def run_row(run_id, paired, **kw):
+    row = empty_row("runs")
+    row.update(run_id=run_id, paired_run_id=paired, seed=1, gpu_type="A100-80GB", precision="bf16",
+               lr_schedule="wsd")
+    row.update(kw)
+    return row
+
+
+def test_matching_pair_passes():
+    t = table("runs", [run_row("R1", "R2"), run_row("R2", "R1"), run_row("R7", None, precision="fp16")])
+    assert validate_table("runs", t) == []
+
+
+def test_pair_precision_mismatch_is_flagged():
+    t = table("runs", [run_row("R1", "R2"), run_row("R2", "R1", precision="fp16")])
+    found = validate_table("runs", t)
+    assert any("differ on precision" in p for p in found)
+    assert any("core) runs disagree on precision" in p for p in found)
+
+
+def test_core_runs_across_seeds_must_share_gpu_type():
+    t = table("runs", [run_row("R1", "R2"), run_row("R2", "R1"),
+                       run_row("R3", "R4", seed=2, gpu_type="V100-16GB"),
+                       run_row("R4", "R3", seed=2, gpu_type="V100-16GB")])
+    assert any("disagree on gpu_type" in p for p in validate_table("runs", t))
+
+
+def test_unreciprocated_pair_is_flagged():
+    t = table("runs", [run_row("R1", "R2"), run_row("R2", None)])
+    assert any("not reciprocated" in p for p in validate_table("runs", t))
