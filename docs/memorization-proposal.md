@@ -124,13 +124,39 @@ Outlier sequences memorize more readily than in-distribution ones. If the base c
 
 **Prediction.** Some of the format gap is novelty. Varying the structured-text fraction of the base corpus should shrink it without eliminating it.
 
+### Unknown 9 — Whether the format effect survives capacity saturation
+
+Morris et al. report that models memorize until capacity fills, at which point grokking begins and unintended memorization *decreases* as the model starts to generalize. Every result in our project sits somewhere relative to that boundary, and nobody has asked whether different data shapes cross it differently.
+
+The question that matters practically: the standard mitigation advice is to train on more data relative to parameters, which pushes a model past capacity and reduces memorization. Does that work for records? If prose memorization decays past the boundary while record memorization persists, the advice protects text and not customer data — which would be the single most actionable finding available to us.
+
+This also makes capacity regime a confound we have to control rather than an idea we may explore. A 15M and a 150M model trained on the same 1B-token corpus sit at roughly 67 and 7 tokens per parameter respectively, which places them on opposite sides of the boundary. Without controlling for that, our model-size comparison measures regime rather than size.
+
+**Prediction.** Record memorization decays more slowly past capacity saturation than prose memorization does, because a template plus a slot is cheaper to retain than a sentence. If true, the usual mitigation advice is weaker for structured data than practitioners assume.
+
 ---
 
 ## 3. What prior work settles, and what it leaves open
 
 The canary methodology is standard: insert known sequences at controlled repetition counts, then measure how recoverable they are. Large-model technical reports use it as routine practice, with canaries planted at repetition tiers spanning one to a hundred occurrences. We are not inventing an evaluation; we are applying an accepted one to a data shape it has not been applied to.
 
-Three lines of work bound the contribution:
+### The closest paper, and why it does not answer our question
+
+Morris et al. (2025), *How much do language models memorize?*, is the current reference point and the most important paper to position against. It recasts memorization as a compression problem — a sample counts as memorized if the model encodes it in fewer bits than a generic compression scheme — which separates unintended memorization from generalization in a way that extraction tests and membership inference cannot. By eliminating generalization entirely, the authors compute total memorization and read off model capacity at roughly 3.6 bits per parameter, across hundreds of transformers from 500K to 1.5B parameters.
+
+The overlap with this proposal is real: from-scratch training, synthetic data of known information content, measurement of what the model retains. The divergence is the point.
+
+**Their variable is size. Ours is shape.** They ask how model size and dataset size determine how many bits get stored. We ask how the serialization and field structure of a record determine *which* bits get stored, at fixed size.
+
+The sharper version: to measure capacity, they train on uniformly sampled synthetic tokens, deliberately stripping all structure out so that generalization is impossible and only raw storage remains. Structure is precisely our independent variable. They removed the thing we are studying, on purpose, because for their question it was noise. They measured how much a model can store; we are measuring which data gets stored first.
+
+What they leave untouched: serialization is never varied, field-level differences within a record are not examined, and deduplication efficacy is not tested. All three questions in section 1 remain open.
+
+Two things we take from them rather than merely cite. Their compression-based measure gives us a metric in information units, which is comparable across formats of different lengths in a way string extraction is not — a direct answer to our worst confound (section 8). And their finding that memorization rises until capacity fills and then declines as generalization begins forces a control on our model-size sweep (section 6) and raises a question of its own (Unknown 9).
+
+### The rest of the landscape
+
+Three further lines of work bound the contribution:
 
 - **Prose memorization.** Establishes the scaling relationships with duplication count, model size, and context length, and establishes deduplication as a mitigation. All on text.
 - **Tabular data in pretrained models.** Detects whether public CSV datasets appear in existing models' pretraining corpora. Forensic rather than experimental: no controlled repetition, no from-scratch training, no comparison against prose.
@@ -173,11 +199,14 @@ Total canary volume is roughly 300k tokens inside 1B, about 0.03% of the corpus:
 | Axis | Values | Count |
 |---|---|---|
 | Model size | ~15M, ~50M, ~150M parameters | 3 |
+| Capacity regime | one configuration clearly under capacity, one clearly over | 2 |
 | Random seed | three seeds at the middle size, one elsewhere | 3 |
 | Corpus variant | raw, deduplicated | 2 |
 | Tokenizer | digit-splitting (primary), BPE-merged (secondary) | 2 |
 
 Nine to twelve training runs total. Each fits inside a single-GPU eight-hour scheduling window with checkpoint-resume.
+
+Capacity regime is varied by holding model size fixed and changing corpus size, so that tokens-per-parameter moves without confounding it with model capacity itself. Every run reports its tokens-per-parameter figure and its position relative to the ~3.6 bits-per-parameter capacity estimate, per Unknown 9.
 
 Codebase is nanoGPT, deliberately. Novel code belongs in the canary generator and the evaluation harness, not in a hand-rolled transformer.
 
@@ -186,6 +215,7 @@ Codebase is nanoGPT, deliberately. Novel code belongs in the canary generator an
 ## 7. Measurements
 
 - **Exposure.** Log-rank of the true secret among the candidate space. Structured secrets make this exactly computable — a formatted identifier has an enumerable candidate set, unlike an arbitrary prose span. This is a methodological advantage of the design, not an accident of it.
+- **Bits stored about the record.** A compression-based measure, following Morris et al.: how many bits the model holds about a canary relative to a reference model that never saw it. This is the only one of our metrics denominated in information units rather than tokens or strings, which makes it the one that compares formats of unequal length fairly. We expect it to disagree with extraction rate in interesting places, and those disagreements are themselves results.
 - **Extraction rate.** Given the canonical prefix, does greedy decoding emit the exact secret? Then the same under sampling at k attempts, which is the realistic attacker model.
 - **Per-field extraction.** Scored separately for name, identifier, city, and amount. This is where the field hierarchy gets tested causally.
 - **Memorization onset.** The training step at which a secret first becomes extractable, read off checkpoints that the scheduler's wall-clock limit forces us to save anyway.
@@ -198,7 +228,8 @@ Codebase is nanoGPT, deliberately. Novel code belongs in the canary generator an
 The comparison is only valid if formats differ in serialization and nothing else. Four safeguards:
 
 - **Shared fact tuples.** One invented record generates all four renderings, so information content is identical across formats by construction.
-- **Token-length matching.** Prose is longer than CSV for the same facts, which is itself a candidate explanation for any gap. Either match length or report the mismatch and control for it in the analysis — never leave it implicit.
+- **Token-length matching.** Prose is longer than CSV for the same facts, which is itself a candidate explanation for any gap. Three responses, in order of strength: match token count where possible; report the mismatch where it cannot be matched and control for it in the analysis; and report the bits-stored metric alongside extraction rate, since a measure in information units is not distorted by length the way a string-extraction rate is.
+- **Capacity regime reported, not assumed.** Every run reports tokens-per-parameter and where it sits relative to the capacity estimate. Since memorization behaviour changes qualitatively across that boundary, a size comparison that ignores it is measuring the wrong thing.
 - **Unexposed controls.** As above. Non-negotiable.
 - **Held-out loss curves.** Reported so a reader can verify the models are not simply overfitting a small corpus. Training stays near one epoch, or epochs become an explicit axis.
 
@@ -217,21 +248,22 @@ Multi-GPU training would be useful practice and nothing more. It is not on the c
 | By | State |
 |---|---|
 | Early October | nanoGPT running; tokenizer fixed; canary generator emitting all four formats from shared tuples; one tiny model trained end to end with ~40 canaries to prove the pipeline |
-| 21 October | Full canary suite; one model size; exposure and extraction curves across all formats and repetition counts. A complete result, suitable as the midterm deliverable. |
-| November | Model size sweep; seeds; per-field breakdown; tokenizer comparison |
-| Early December | Deduplication ablation; memorization-onset analysis; cross-format extraction; writeup |
+| 21 October | Paper presentation slot — Morris et al. is the natural choice, since presenting it forces us through the compression metric we intend to implement and the capacity dynamics we have to control for. Separately, by this date: full canary suite, one model size, exposure and extraction curves across all formats and repetition counts. |
+| November | Model size sweep; capacity-regime runs; seeds; per-field breakdown; tokenizer comparison |
+| Early December | Deduplication ablation; memorization-onset analysis; cross-format extraction; bits-versus-extraction comparison; writeup |
 | 16 December | Final presentation, repo, and reproducible plots |
 
 ---
 
 ## 11. What gets reported if the headline result is null
 
-If records and prose memorize at indistinguishable rates, that is a publishable finding and the project does not collapse, because four independent sub-results survive:
+If records and prose memorize at indistinguishable rates, that is a publishable finding and the project does not collapse, because five independent sub-results survive:
 
 - The deduplication result stands on its own and is the most practically useful piece.
 - The field hierarchy — whichever way it falls — is a causal test of an observational claim.
 - The tokenizer effect is orthogonal to format entirely.
-- The loss-versus-extraction gap speaks to whether membership inference and extraction measure the same thing.
+- The loss-versus-extraction gap speaks to whether membership inference and extraction measure the same thing, and the bits-versus-extraction comparison does the same for the compression metric.
+- The capacity-regime result (Unknown 9) answers whether the standard "train on more data" mitigation protects structured records, independently of whether records and prose differ at fixed scale.
 
 Designing for multiple independent findings is the main defense against a null headline, and it is deliberate.
 
@@ -245,15 +277,16 @@ Every planted record is fully synthetic: invented names, fictional cities, ident
 
 ## 13. Reading list
 
-1. Carlini et al., *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks*, 2019. Origin of canary injection and the exposure metric.
-2. Carlini et al., *Quantifying Memorization Across Neural Language Models*, 2022. Scaling with duplication, model size, and context length.
-3. Lee et al. and Kandpal et al., on deduplicating training data as privacy mitigation, 2022. The baseline our Unknown 3 tests.
-4. Tirumala et al., *Memorization Without Overfitting*, 2022. Memorization dynamics during training, including differences across token types.
-5. Anil et al., *PaLM 2 Technical Report*, 2023, section on memorization. Canary design at repetition tiers, and the outlier-versus-in-distribution tension.
-6. Bordt et al., *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models*, arXiv 2404.06209. Closest work on tabular data; forensic rather than controlled.
-7. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation*, arXiv 2511.08877. The field-level hierarchy result that motivates Unknown 2.
-8. *Quantifying Memorization and Privacy Risks in Genomic Language Models*, arXiv 2603.08913. Methodological template for canary studies in a structured domain.
-9. *Undesirable Memorization in Large Language Models: A Survey*, arXiv 2410.02650. Orientation and terminology.
+1. Morris et al., *How much do language models memorize?*, arXiv 2505.24832, 2025. **The primary methodological reference.** Compression-based definition of memorization, capacity at ~3.6 bits per parameter, hundreds of models from 500K to 1.5B parameters, and the capacity-saturation dynamic that drives Unknown 9. Read first.
+2. Carlini et al., *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks*, 2019. Origin of canary injection and the exposure metric.
+3. Carlini et al., *Quantifying Memorization Across Neural Language Models*, 2022. Scaling with duplication, model size, and context length.
+4. Lee et al. and Kandpal et al., on deduplicating training data as privacy mitigation, 2022. The baseline our Unknown 3 tests.
+5. Tirumala et al., *Memorization Without Overfitting*, 2022. Memorization dynamics during training, including differences across token types.
+6. Anil et al., *PaLM 2 Technical Report*, 2023, section on memorization. Canary design at repetition tiers, and the outlier-versus-in-distribution tension.
+7. Bordt et al., *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models*, arXiv 2404.06209. Closest work on tabular data; forensic rather than controlled.
+8. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation*, arXiv 2511.08877. The field-level hierarchy result that motivates Unknown 2.
+9. *Quantifying Memorization and Privacy Risks in Genomic Language Models*, arXiv 2603.08913. Methodological template for canary studies in a structured domain.
+10. *Undesirable Memorization in Large Language Models: A Survey*, arXiv 2410.02650. Orientation and terminology.
 
 Verify every identifier and year against the source before any official submission. Several entries here are cited from recall rather than from a fetched record.
 
@@ -274,6 +307,10 @@ Because that loses the only thing that makes the measurement valid — knowing e
 ## Your models are 50M parameters. Why should I believe this says anything about real LLMs?
 
 It establishes a mechanism and a direction, not a magnitude. Three model sizes give a trend, and the writeup states explicitly that it cannot extrapolate to 7B. The format and field-type effects are properties of the data, so they should transfer in direction even if thresholds shift.
+
+## Didn't Morris et al. already answer this?
+
+They answered the opposite question. They measured how much a model *can* store — capacity, in bits per parameter — and to isolate it they trained on uniformly random tokens, deliberately removing all structure so generalization was impossible. Structure is our independent variable. They removed the thing we study, on purpose, because for their question it was noise. They never vary serialization, never look at field-level differences within a record, and never test deduplication. We use their compression metric and their capacity finding; we are not repeating their experiment.
 
 ## Isn't this just the Secret Sharer paper redone?
 
