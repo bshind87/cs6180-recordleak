@@ -6,3 +6,6 @@ __pycache__/
 # generated artifacts and run outputs
 data/
 runs/
+
+# rendered documents are build artifacts; markdown is the source
+docs/*.pdf
