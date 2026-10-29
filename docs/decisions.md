@@ -1,8 +1,8 @@
 # Decisions
 
-Append-only, newest first. Never edit a past entry. If a decision is reversed, add a new entry that names the one it supersedes. The current spec lives in [design.md](design.md); this file records why it looks the way it does.
+Append-only, newest first. Never change what a past entry decided. If a decision is reversed, add a new entry that names the one it supersedes. The only permitted edit to a past entry is correcting a citation or a factual slip, made in its own commit. The current spec lives in [design.md](design.md); this file records why it looks the way it does.
 
-"Review" refers to the design review of 2026-10-29. Each entry restates the review point it cites, so the entry makes sense on its own. Section references (§) are to the proposal as committed on 2026-10-29, the pre-revision draft dated 2026-09-29. They will be re-checked against the revised proposal when it lands.
+"Review" refers to the design review of 2026-10-29. Each entry restates the review point it cites, so the entry makes sense on its own. Section references (§) are to the revised [proposal](memorization-proposal.md), which contains Unknowns 1–9. They were re-checked against it on 2026-10-29.
 
 ---
 
@@ -32,7 +32,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Reasoning.** It tests whether the standard mitigation advice (more data per parameter) protects records as well as it protects prose. A single run gives a direction rather than a curve, and that is all the schedule can carry.
 
-**Driven by.** The revised proposal (Unknown 9, Morris et al. positioning), which is not yet committed. Priority order set in the scope decision; see [plan.md](plan.md).
+**Driven by.** §2 Unknown 9; §3 ("The closest paper"); §6 (capacity-regime axis, varied by corpus size at fixed model size); §8 (capacity regime reported). Priority order set in the scope decision; see [plan.md](plan.md).
 
 ---
 
@@ -44,7 +44,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Reasoning.** The character right before the secret is then `-` in all four formats. The secret's token sequence is therefore identical across renderings under either tokenizer, by construction. Without it, the preceding character is a space in prose and key–value, `"` in JSON and `,` in CSV, and byte-pair (BPE) merging differs between them. The prefix also cannot collide with real account numbering. An invariant test asserts token identity (see [design.md](design.md)).
 
-**Driven by.** Review point 6 (identical token structure is not automatic); §8 and the appendix's claim of identical token structure for numeric secrets; §12 (reserved prefix).
+**Driven by.** Review point 6 (identical token structure is not automatic); the appendix's answer on the length confound, which claims identical token structure for numeric secrets; §12 (reserved prefix).
 
 ---
 
@@ -78,7 +78,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Alternatives considered.** City pools of 16 and 256; real-name-like draws without filtering.
 
-**Reasoning.** For a pooled field, entropy and value frequency are locked together: a smaller pool means each value is more frequent. A pool arm therefore cannot answer whether the field ranking is explained by entropy alone. Unique values keep each field's frequency equal to its canary's repetition count, as §2 Unknown 2 requires. Filtering is needed because phonotactic generators do produce real names; the pre-revision proposal's own example combined a real first name with a real surname. The base-corpus check also protects frequency control.
+**Reasoning.** For a pooled field, entropy and value frequency are locked together: a smaller pool means each value is more frequent. A pool arm therefore cannot answer whether the field ranking is explained by entropy alone. Unique values keep each field's frequency equal to its canary's repetition count, as §2 Unknown 2 requires. Filtering is needed because phonotactic generators do produce real names; the proposal's own example (kept in the revision) combines a real first name with a real surname. The base-corpus check also protects frequency control.
 
 **Driven by.** Review point 4 (field frequency and entropy uncontrolled), point (b) (pools reintroduce the frequency confound), point (f) (real-name collisions). §2 Unknown 2; §12.
 
