@@ -12,6 +12,66 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-027 · 2026-10-29 · Checkpoints: split storage, resumable after a hard kill without signals or requeue
+
+**Decision.**
+- **Evaluation checkpoints** hold model weights only, in fp16, and are all kept.
+- **Resume checkpoint.** One per run, holding model, optimizer, loader position and every RNG state. It is written atomically (write, then rename) every `resume_every_minutes` (config), and only the latest is kept.
+- **A run must survive a hard kill at the 8-hour limit** without catching a signal and without requeueing itself.
+  - Each run is a chain of Slurm jobs linked by `--dependency=afterany`. Each job resumes from the latest resume checkpoint; a job that finds training complete exits at once.
+  - Side outputs are tied to the checkpoint. The occurrence log is written in chunks committed together with each resume checkpoint, and on resume, rows past the checkpoint's step are discarded before training continues. Evaluation-checkpoint writes are idempotent, so a re-run overwrites rather than duplicates.
+  - `--signal` before the time limit is an optimization only, used if Research Computing confirms it.
+
+**Alternatives considered.** Full optimizer state at every evaluation checkpoint; relying on `--signal` or self-requeue for clean shutdown.
+
+**Reasoning.**
+- **Storage.** Full state at 28 evaluation checkpoints across 6 runs is far beyond any plausible project quota. Weights-only fp16 copies are about 92 MB each at 46M parameters (arithmetic).
+- **Hard kills.** A hard kill loses at most one resume interval of work. Without tying side outputs to the checkpoint, a kill between a log write and a checkpoint would double-count occurrences, which breaks the key uniqueness of `occurrences` and inflates `seen_reps`.
+- **The quota itself must be confirmed** before R0.
+
+**Driven by.** Cluster constraints (8-hour limit, unconfirmed signal and requeue support); D-006; design.md tests 8 and 9.
+
+---
+
+## D-026 · 2026-10-29 · Precision is a config value, recorded and asserted equal across the core runs
+
+**Decision.**
+- **Configured, not detected.** `precision` is either `bf16` or `fp16` with a gradient scaler, and the GPU type is configured too. Jobs request `--gres=gpu:a100:1`. A run refuses to start if the GPU it lands on is not the configured type, or does not support the configured precision.
+- **Recorded.** `runs.parquet` records `gpu_type` and `precision`.
+- **Asserted equal.** Paired A/B runs must match on both, and so must all six core runs.
+
+**Alternatives considered.** Picking precision automatically from the GPU found at start-up.
+
+**Reasoning.**
+- **Pairs.** Bits stored compares the A and B runs of a seed. A precision difference between them would show up as bits.
+- **Seeds.** Seed variance should not include a precision change either.
+- **Why fail fast.** Picking precision automatically would make that difference silent, so failing fast is safer than falling back. The fp16 path exists only so the code can run on a V100 if a run is deliberately configured that way.
+
+**Driven by.** The cluster guidance that untyped GPU requests may land on a V100; D-020.
+
+---
+
+## D-025 · 2026-10-29 · Phase arm and warmup–stable–decay schedule (closes O-10)
+
+**Decision.**
+- **Schedule.** Every run uses warmup–stable–decay: linear warmup over `warmup_frac` of training, a constant learning rate until `decay_start_frac`, then a decay to `min_lr`. Proposed values: warmup 2% and decay from 80% (config). This goes in before R0.
+- **Phase arm.** A new `phase` arm is added. Its blocks confine all occurrences to one window of training, at equal spacing inside the window:
+  - `early` = [0.02, 0.33], `middle` = [0.35, 0.66], `late` = [0.69, 1.0].
+  - The windows are equal in length; `early` starts after warmup.
+  - Proposed layout: repetition levels 4 and 16 × 3 windows × 8 blocks = 48 blocks per side, at the `mid` family-size level, with primary entropy and no value sharing.
+- **Primary comparison: `early` vs `middle`,** at matched occurrence count, spacing and steps since the last occurrence. Both windows, and the measurement interval after each (up to `decay_start_frac`), sit in the constant-learning-rate phase.
+- **`late` is descriptive only.** Its occurrences overlap the decay phase, so it carries a learning-rate confound that the other two do not (L-18).
+- **Extra evaluation checkpoints** at the end of the `early` and `middle` windows plus offsets of 1/64, 1/32, 1/16 and 1/8 of training, wherever those fall before decay starts. Only phase-arm canaries are evaluated at these.
+- **The within-gap comparison is kept** as corroborating evidence. It costs nothing once the occurrence log exists, but it is not sufficient on its own.
+
+**Alternatives considered.** Cosine schedule with no phase arm, reporting the late-training shape descriptively; the within-gap comparison alone.
+
+**Reasoning.** With even spacing, training progress at a matched occurrence count is proportional to spacing, and a cosine schedule ties the learning rate to progress too. Confining occurrences to equal-length windows inside a constant-learning-rate phase varies only *when* in training a canary was seen. That is the comparison that separates forgetting from capacity-driven generalization.
+
+**Driven by.** O-10; D-023B.
+
+---
+
 ## D-024 · 2026-10-29 · Real-name and place filter catches near-misses
 
 **Decision.** A generated name or city is rejected if, after normalizing case and diacritics, it is close to any entry in the real-name or place lists. Close means any of:
