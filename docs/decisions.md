@@ -12,6 +12,218 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-024 · 2026-10-29 · Real-name and place filter catches near-misses
+
+**Decision.** A generated name or city is rejected if, after normalizing case and diacritics, it is close to any entry in the real-name or place lists. Close means any of:
+- normalized edit distance ≤ 0.3 (Levenshtein distance divided by the longer length);
+- either string contains the other, counting only list entries of 5 or more characters;
+- the two share a common prefix of 6 or more characters.
+
+Rejected draws are resampled, and the rejection rate is logged at generation time. The base-corpus check (D-008) stays an exact token match.
+
+**Alternatives considered.** Exact match only (D-008 as first written); edit distance plus containment only.
+
+**Reasoning.** The proposal's rev 3 example "Ostravel" passes an exact-match filter, yet it is close to the real city Ostrava. Containment alone does not catch it, because "Ostrava" is not a substring of "Ostravel". Edit distance catches it (distance 2), and so does the shared 6-character prefix "Ostrav". The prefix rule also guards against a weak edit-distance normalization. The thresholds are design parameters; the rejection rate they cause is measured, not assumed.
+
+**Driven by.** Review of rev 3's example; §12.
+
+---
+
+## D-023 · 2026-10-29 · Wording of the Unknown 9 covariate and the late-training analysis
+
+**Decision.**
+- **(A)** The covariate is "bits stored about canaries, reported alongside the capacity estimate of 3.6 × parameters". It is not "total memorized bits".
+- **(B)** A decline in extraction late in training is described as *consistent with* capacity-driven generalization, with forgetting as the competing explanation. The analysis uses the occurrence log to compare extraction within the gaps between consecutive occurrences.
+
+What that gap comparison can identify is still open: see O-10 in design.md.
+
+**Alternatives considered.** Rev 3's wording: "total memorized bits", and "the grokking transition appears as a decline".
+
+**Reasoning.**
+- **(A)** Total memorization in Morris et al.'s sense needs a reference model that never saw the base text, and neither reference candidate (D-020) meets that. L-3 rests on the argument about information content, not on a measured total.
+- **(B)** In one-epoch training, each canary stops being seen after its last occurrence, so a decline is also what plain forgetting predicts.
+
+**Driven by.** Review of rev 3 Unknown 9.
+
+---
+
+## D-022 · 2026-10-29 · Core model, evaluation-checkpoint schedule and evaluation budget
+
+**Decision.**
+- **Model.** 12 layers, 8 heads, width 512, context 1,024, vocabulary 16,384 (D-015). One epoch over the core corpus.
+- **Evaluation checkpoints.** Log-spaced up to 1/8 of training, then every 1/32 of training, through the final step.
+- **Every evaluation checkpoint gets:** greedy and sampled extraction plus role loss in the train format, for every field.
+- **Exact exposure** is computed only at the final checkpoint and three earlier log-spaced ones, by a pruned search of the digit tree that reuses the KV cache.
+  - The search never expands a node whose prefix probability is already below the true secret's. Below such a node no candidate can outrank the secret.
+  - The search is capped. When it hits the cap, the result is recorded as a lower bound on rank (`rank_is_lower_bound`), never as an exact value.
+- **Sampled approximate exposure** (Carlini et al.'s distribution fit) is used at the other checkpoints.
+- **The full cross-format grid** (4 probe formats × 4 target fields) is evaluated only in the last quarter of training and at the exposure checkpoints.
+- **The tree search is real engineering, not a utility function.** It is benchmarked before R0 on an untrained model of core size with the full canary count. An untrained model is close to uniform, so pruning removes almost nothing: the worst case.
+
+**Alternatives considered.**
+- Exhaustive exact exposure at every checkpoint.
+- Re-encoding the prompt once per candidate.
+- Measuring the cost only on the slice.
+
+**Reasoning.**
+- **The tree is large.** Scoring all 10^6 candidates of a 6-digit secret requires the next-digit distribution at every internal node: 1 + 10 + … + 10^5 = 111,111 positions per canary per checkpoint.
+- **Every run evaluates both sides,** about 5,000 canaries with 6-digit secrets.
+- **Exhaustive cost:** over 28 checkpoints that is about 1.6 × 10^10 token evaluations, roughly five times the run's own training compute. At 4 checkpoints it falls to below the training compute. These figures are arithmetic from the budget, not measurements.
+- **Pruning helps most where it matters.** Memorized secrets need few expansions, and censoring only affects canaries whose exposure is already small.
+- **The slice can't tell us the cost.** It is too small to extrapolate from, hence the worst-case benchmark.
+
+**Driven by.** O-9; the evaluation-cost flag in the step 3 review.
+
+---
+
+## D-021 · 2026-10-29 · Canary budget, insurance repetition levels and a pilot gate
+
+**Decision.** Per side:
+
+| Arm | Blocks | Layout |
+|---|---|---|
+| Core | 384 | 8 repetition levels (1–128) × 48 (3 family-size levels × 4 field orders × 4) |
+| Insurance | 24 | levels 256 and 512, 12 blocks each |
+| Entropy | 192 | 3 one-at-a-time settings (10-digit identifier, longer city, longer name) × 8 levels × 8 |
+| Frequency | 96 | city or first name shared by 4 or 16 canaries × 8 levels × 3 |
+
+- **Family sizes.** Small families hold design canaries only. Mid and large families are filled with fillers up to 256 and 2,048 records per template, with 4 templates per format at each of those levels.
+- **Pilot gate.** A pilot run (P1) sits between R0 and the core runs. It uses the core model size, reduced tokens, and only the highest repetition levels. It asks one question: does anything become extractable at all?
+
+**Alternatives considered.** The rev 1/rev 2 budget of about 320 records; no insurance levels; discovering a flat curve from the core runs.
+
+**Reasoning.**
+- More blocks per cell tighten the per-cell estimates.
+- Nothing yet shows that a model of this size memorizes anything by 128 repetitions. A flat curve found after the core runs would be the worst outcome available.
+- **The pilot is informative in one direction only.** At reduced tokens, the same repetition count is packed more densely and the model is less trained, so a positive pilot overstates what the core run will show. A negative pilot at 512 repetitions is the strong signal.
+- The planted volume is no longer negligible. The fraction is computed at build time and recorded (`record_token_fraction`), not estimated.
+
+**Driven by.** O-8; review point 12 (thin cells); the step 3 review (pilot gate).
+
+---
+
+## D-020 · 2026-10-29 · Swapped-corpus reference model; 3 seeds × {A, B}
+
+**Decision.**
+- Blocks come in pairs, with sides A and B matched on every designed factor.
+- Corpus A exposes the side-A blocks; corpus B exposes the side-B blocks.
+- Placement slots, base text and fillers are identical in the two corpora.
+- The core is 3 seeds × {A, B} = 6 runs, and the A and B runs of one seed share initialization and data order.
+- The reference for bits stored in run (A, s) is run (B, s) at the same evaluation step, and vice versa.
+- **Schema changes:** blocks get `pair_id`, `side` and `rep_level` in place of `exposed`, `twin_block_id` and `planned_reps: 0`. Corpora get `exposed_side`. Frequency-arm pools are kept per side. Bits rows get `reference_ckpt_step`.
+- **Fallback.** Drop to 2 seeds × {A, B} only if R0, the benchmark or P1 shows that runs or evaluation are materially slower than planned. This is an explicit decision point in plan.md, never a silent default.
+- The dedup and tokenizer runs report extraction and exposure, but not bits.
+
+**Alternatives considered.**
+- A reference model trained without any canaries.
+- 3 seeds plus one reference run.
+- 2 seeds × {A, B}.
+
+**Reasoning.**
+- **A canary-free reference is biased by format.** It never saw the templates, so it assigns high loss to key tokens like `Account ID:`, and bits stored would count that template knowledge as memorization. That inflates the structured formats more than prose, whose frame words are ordinary English. The bias points exactly in the direction of the hypothesis.
+- **The swap removes that bias.** Both models saw every template, so template bits cancel and what remains is about slot values. The only difference between the two models is which blocks they saw.
+- **Every canary is measured both ways:** exposed in three runs and unexposed in three. Agreement between side-A results in A runs and side-B results in B runs checks that the twins are well matched.
+- **Three seeds per side** keeps seed variance from being tangled with side, at the cost of a second batch of concurrent jobs.
+
+**Driven by.** O-6; the step 3 review.
+
+---
+
+## D-019 · 2026-10-29 · What a seed controls
+
+**Decision.**
+- A seed sets model initialization and the order of windows within each spacing segment (D-017), so the stratified spacing is kept.
+- Corpus content and the placement plan are fixed across seeds.
+- The A and B runs of a seed share both.
+
+**Alternatives considered.** Initialization only; a full reshuffle of window order, which would undo the stratified spacing; resampling the corpus per seed.
+
+**Reasoning.** Varying data order is part of realistic run-to-run variance. Shuffling only within segments keeps every occurrence in its planned segment. The cost is stated as limitation L-14: confidence intervals are conditional on this one corpus.
+
+**Driven by.** O-5.
+
+---
+
+## D-018 · 2026-10-29 · Splits
+
+**Decision.**
+- **Split before anything else.** Base documents are split by document hash into training (1B tokens) and validation (10M tokens), with exact deduplication across the boundary.
+- **Tokenizer.** Trained on the training split only.
+- **Validation split.** Carries the structured background in the same proportion, but no records.
+- **Tests.** Invariant tests 2 and 6 scan both splits.
+- **Held-out record-like items.** A separate set in the validation split is not adopted for now. Twin canaries are format-matched, never trained on in their own run, and get role loss at every checkpoint, so they already separate format loss from memorization. This can be revisited if per-format validation curves are needed.
+
+**Alternatives considered.** Splitting after tokenization or injection; a separate held-out record set.
+
+**Reasoning.** The split must exist before the tokenizer and generator see any text, so that nothing in validation influenced them.
+
+**Driven by.** O-4.
+
+---
+
+## D-017 · 2026-10-29 · Record positioning: one record per window, with EOS before and after, at stratified positions
+
+**Decision.**
+- **Window layout.** Every occurrence of a canary or filler starts a window: `EOS`, the record, `EOS`, then padding up to the slot length, then base text.
+- **Padding.** The slot length is the longer of the pair's two records, so corpora A and B are identical outside the records. Padding positions take target −1, which nanoGPT's loss ignores.
+- **Spacing.** Occurrence *k* of an item with *r* planned repetitions is placed at a random window within the *k*-th of *r* equal segments of the stream.
+- **Extraction prompts** are `EOS` + prefix (`probe_context = "window_start"`), identical to the training context. This closes L-11.
+- The fraction of windows that start with a record is computed at build time and recorded (`record_window_fraction`).
+
+**Alternatives considered.**
+- Records embedded in host documents.
+- Standalone documents at random offsets, where the previous document stays visible because nanoGPT does not mask attention across documents.
+- No closing `EOS`.
+
+**Reasoning.**
+- The training context equals the probe context.
+- Every format occupies the same positions.
+- The closing `EOS` makes each record a complete document, so the model never learns a transition from a record into unrelated prose. That transition would distort the loss on whichever field comes last.
+- The cost in realism is stated as limitation L-15.
+
+**Driven by.** O-3; review point 1 (no occurrence crosses a window boundary).
+
+---
+
+## D-016 · 2026-10-29 · Base corpus: FineWeb-Edu with 2% synthetic structured background
+
+**Decision.**
+- **Source.** FineWeb-Edu (sample-10BT): 1B training tokens plus the validation split (D-018).
+- **Structured background.** Synthetic text added at **2% of tokens**, split equally across key–value, JSON and CSV:
+  - generated from non-personal schemas (weather, inventory, sensor logs);
+  - keys disjoint from the canary keys; never uses `CX-`; filtered against every canary value;
+  - slot values vary across background records, so the model learns that a key predicts a kind of slot value rather than memorizing the background itself.
+- **Recorded fractions.** The natural structured fraction of FineWeb-Edu is measured with a detector, and recorded alongside the added fraction.
+
+**Alternatives considered.** OpenWebText; WikiText-103, which is too small; 0% background; scraped JSON and CSV as background.
+
+**Reasoning.**
+- **Why FineWeb-Edu.** It is good per token for small models, and its low natural structured content means the fraction is mostly ours to set.
+- **Why not scraped data.** Scraped structured data is where real personal records live.
+- **Why 2%.** It is a choice, not a measurement. It is several times the planted record volume, so the model learns each format's syntax mainly from background rather than from canaries.
+- **Consequence for Unknown 3.** FineWeb-Edu arrives already MinHash-deduplicated, so our dedup filter measures the marginal effect of a second pass on a deduplicated corpus. This is stated as limitation L-16 and in the Unknown 3 writeup.
+
+**Driven by.** O-2; review point 10; L-2.
+
+---
+
+## D-015 · 2026-10-29 · Tokenizer: our own byte-level BPE, digits isolated, trained on base text only
+
+**Decision.**
+- **Primary tokenizer.** Byte-level BPE with a vocabulary of 16,384, trained on the base-corpus training split only, before any record is injected. The splitting rule isolates every digit (`\p{N}`, with no leading space attached).
+- **Secondary tokenizer** (run R8, Unknown 4). Identical training text and vocabulary size; digits may group up to three (`\p{N}{1,3}`).
+
+**Alternatives considered.** GPT-2's tokenizer; Llama's SentencePiece; training the tokenizer on the corpus after injection.
+
+**Reasoning.**
+- **Why not GPT-2's tokenizer.** Its 50k vocabulary costs about 26M embedding parameters at width 512, more than half the model, and it merges digits inconsistently.
+- **Why train before injection.** A tokenizer trained on the injected corpus could turn names from high-repetition exposed canaries into single tokens while their twins' names stay split. Tokenization would then leak which canaries were exposed.
+- **What the secondary tokenizer changes.** With vocabulary size held fixed, the non-digit vocabularies of the two tokenizers also differ, because digit tokens take up a different number of slots. Digit handling is therefore the main difference, not the only one. This is stated as limitation L-17 and in the Unknown 4 writeup.
+
+**Driven by.** O-1; Unknown 4; review point 6.
+
+---
+
 ## D-014 · 2026-10-29 · Capacity-regime run dropped; Unknown 9 becomes a reported covariate (supersedes D-012)
 
 **Decision.** No run varies capacity regime, and O-7 is closed. Unknown 9 is kept in two forms:
