@@ -2,7 +2,13 @@
 
 Append-only, newest first. Never change what a past entry decided. If a decision is reversed, add a new entry that names the one it supersedes. The only permitted edit to a past entry is correcting a citation or a factual slip, made in its own commit. The current spec lives in [design.md](design.md); this file records why it looks the way it does.
 
-"Review" refers to the design review of 2026-10-29. Each entry restates the review point it cites, so the entry makes sense on its own. Section references (§) are to the revised [proposal](memorization-proposal.md), which contains Unknowns 1–9. They were re-checked against it on 2026-10-29.
+"Review" refers to the design review of 2026-10-29. Each entry restates the review point it cites, so the entry makes sense on its own.
+
+Plain section references (§) are to the current [proposal](memorization-proposal.md), revision 3, re-checked on 2026-10-29. Where an entry cites text that a later revision removed, the reference names its revision:
+- "rev 1" is the 2026-09-29 draft (commit `afb84a3`).
+- "rev 2" is commit `7dd163c`.
+
+Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
@@ -32,7 +38,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Reasoning.** It tests whether the standard mitigation advice (more data per parameter) protects records as well as it protects prose. A single run gives a direction rather than a curve, and that is all the schedule can carry.
 
-**Driven by.** §2 Unknown 9; §3 ("The closest paper"); §6 (capacity-regime axis, varied by corpus size at fixed model size); §8 (capacity regime reported). Priority order set in the scope decision; see [plan.md](plan.md).
+**Driven by.** §2 Unknown 9; §3 ("The closest paper"); rev 2 §6 (capacity-regime axis, varied by corpus size at fixed model size); rev 2 §8 (capacity regime reported). Priority order set in the scope decision; see [plan.md](plan.md).
 
 ---
 
@@ -78,7 +84,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Alternatives considered.** City pools of 16 and 256; real-name-like draws without filtering.
 
-**Reasoning.** For a pooled field, entropy and value frequency are locked together: a smaller pool means each value is more frequent. A pool arm therefore cannot answer whether the field ranking is explained by entropy alone. Unique values keep each field's frequency equal to its canary's repetition count, as §2 Unknown 2 requires. Filtering is needed because phonotactic generators do produce real names; the proposal's own example (kept in the revision) combines a real first name with a real surname. The base-corpus check also protects frequency control.
+**Reasoning.** For a pooled field, entropy and value frequency are locked together: a smaller pool means each value is more frequent. A pool arm therefore cannot answer whether the field ranking is explained by entropy alone. Unique values keep each field's frequency equal to its canary's repetition count, as §2 Unknown 2 requires. Filtering is needed because phonotactic generators do produce real names; the proposal's example in rev 1 and rev 2 combined a real first name with a real surname. The base-corpus check also protects frequency control.
 
 **Driven by.** Review point 4 (field frequency and entropy uncontrolled), point (b) (pools reintroduce the frequency confound), point (f) (real-name collisions). §2 Unknown 2; §12.
 
@@ -140,7 +146,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Reasoning.** Rotating across seeds pairs only between runs, which mixes run-to-run variance into the main comparison; three seeds also cannot cover four formats evenly. Within-run blocks pair on structure rather than identity. Exact value matching is lost, but the comparison stays within one run. Twin blocks match the null distribution on exactly the designed factors.
 
-**Driven by.** Review point 2 (pairing contradicted one-format-per-tuple). §5 (unexposed canaries); §8; the appendix (paired comparisons).
+**Driven by.** Review point 2 (pairing contradicted one-format-per-tuple). Rev 1 §5 (unexposed canaries); rev 1 §8 (shared fact tuples); the rev 1 appendix ("paired comparisons since all formats see the same underlying facts").
 
 ---
 
@@ -152,7 +158,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Reasoning.** If a tuple appears in four formats, the model sees one name-to-identifier binding four times. Memorization of that binding is then shared across formats, so a leak can no longer be attributed to one format, and the true repetition count is four times the planned one. It would also make Unknown 5 untestable.
 
-**Driven by.** Review point 2. §5 ("each record is rendered in all four formats" together with "about ten records per cell"); §8 (shared fact tuples); §2 Unknown 5.
+**Driven by.** Review point 2. Rev 1 §5 ("each record is rendered in all four formats" together with "about ten records per cell"); rev 1 §8 (shared fact tuples); §2 Unknown 5.
 
 ---
 
@@ -164,4 +170,4 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Reasoning.** Seven weeks remain to 16 December. Both need runs that could not be analysed properly in that time, and none of §11's fallback sub-results depends on either. Dropping them in writing is better than leaving them unanswered. Dropping Unknown 8 as an axis does not remove its confound: the base corpus's structured fraction is fixed, recorded per corpus and stated as a limitation in [design.md](design.md).
 
-**Driven by.** The schedule section of the review (the proposal's §10 timeline assumed an early-October start). Review point 7 (Unknown 8 had no runs); review point (e) (novelty confound survives the cut).
+**Driven by.** The schedule section of the review (the rev 1 §10 timeline assumed an early-October start). Review point 7 (Unknown 8 had no runs); review point (e) (novelty confound survives the cut).
