@@ -22,9 +22,9 @@ In the experiment itself, no tuple is shown to the model in more than one format
 **Not implemented yet.** The commands below are the planned entry points. They do nothing today. This section will be updated when they exist.
 
 ```bash
-python -m recordleak.build --config configs/slice.yaml        # canaries, base text, injection, packing
-python -m recordleak.train --config configs/slice.yaml        # nanoGPT with the deterministic loader
-python -m recordleak.eval  --config configs/slice.yaml        # extraction: exposed vs unexposed
+python -m recordleak.build --config configs/slice.toml        # canaries, base text, injection, packing
+python -m recordleak.train --config configs/slice.toml        # nanoGPT with the deterministic loader
+python -m recordleak.eval  --config configs/slice.toml        # extraction: exposed vs unexposed
 ```
 
 ## Layout
@@ -45,6 +45,8 @@ recordleak/
   eval/ †                    extraction, exposure, role loss, bits stored
   analysis/ †
 configs/                     slice.toml, core.toml
+scripts/fetch_blocklists.py  real-name and place lists for the near-miss filter
+slurm/                       Explorer job scripts (environment, GPU check, canary generation; training †)
 tests/                       schema, generator and (later) invariant tests
 ```
 
@@ -54,5 +56,5 @@ Every canary is fully synthetic: invented names and fictional cities, filtered a
 
 ## Status
 
-Design and schema agreed; open decisions O-1 to O-9 ([design.md §9](docs/design.md#9-open-decisions)) pending. Nothing generated, trained or measured yet.
+Design, schema and canary generator in place; O-12 is open ([design.md §9](docs/design.md#9-open-decisions)). No canary set has been generated with complete real-name lists yet, and nothing has been trained or measured.
 Progress log, scope and schedule: [plan.md](docs/plan.md).
