@@ -363,6 +363,7 @@ These are properties of the design, stated here so they are not first discovered
 - **L-16. Dedup is a second pass.** FineWeb-Edu is already MinHash-deduplicated, so the dedup result measures a second pass, not deduplication of raw scrape (D-016).
 - **L-17. The two tokenizers differ in more than digits.** At a fixed vocabulary size the non-digit vocabularies also differ, so the Unknown 4 comparison changes digit handling mainly, not exclusively (D-015).
 - **L-18. The `late` phase window overlaps learning-rate decay.** Its canaries carry a learning-rate confound that `early` and `middle` do not, so `late` is descriptive only (D-025).
+- **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2).
 
 ---
 
@@ -411,5 +412,5 @@ Checked against proposal revision 3. The rev 1 and rev 2 list is in this file's 
 | §5, §8, appendix: twins "never inserted" | Each side's blocks are inserted in the other corpus; "unexposed" is relative to a corpus (D-020) |
 | §5: repetition ladder 1 to 128 | Plus insurance levels 256 and 512 (D-021) |
 | §7: "scored exhaustively at six digits"; onset at "fixed log-spaced intervals" | Pruned exact exposure at 4 checkpoints, sampled elsewhere; log-spaced then linear checkpoints (D-022) |
-| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-18; L-11 retired (§8) |
+| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-19; L-11 retired (§8) |
 | No phase arm; no learning-rate schedule stated | Phase arm and warmup–stable–decay schedule (D-025) |
