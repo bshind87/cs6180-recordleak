@@ -6,6 +6,7 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-10-30.** SSA list in place; blocklists complete (268,219 name and 1,289,791 place strings). Final accepted-space estimates, 5,000 draws each: 2 syllables plain 56,485 (51k–62k), cluster-only 158,987; 3 syllables plain 68.9M (66.0M–71.7M), cluster-only 70.9M; 4 syllables plain 19.1B, cluster-only 16.0B. D-032 stands. Slice generated locally with complete lists as a check (not kept): validated, 3-syllable filter acceptance 0.319. Top-up driver (8 tests) and per-run copy job committed; the copy job was exercised locally on a fake run. 72 tests pass.
 - **2026-10-30.** D-033 to D-035: durable storage is the CS6180 course allocation; the chain is driven by a login-node top-up script; all compute ends 11-27, copy-off to the laptop 11-30, December is analysis only. `slurm/site.env` committed with the course paths. Copy-off manifest job and laptop pull-and-verify script committed; the verify step was exercised locally on a fake tree (clean, changed, extra and missing file).
 - **2026-10-30.** D-032: 3-syllable first names, `name_long` 4 and 4, plain onsets. 4-syllable accepted space estimated at about 22.2B (interim lists). `runs` gains reported GPU memory and the constraint string; new `jobs` table. A100 pin decided in principle (`a100@80g`), pending `env_check`. Blocked on storage (Research Computing) and the SSA list. 64 tests pass.
 - **2026-10-30.** O-12 closed (D-031, positions stay balanced). `scripts/accepted_space.py` committed; on the interim lists (no SSA) it reproduces the earlier acceptance measurements, giving estimated accepted counts of about 73k (2 syllables, plain), 169k (2, cluster-only), 76M (3, plain) and 74M (3, cluster-only). L-19 added. The cluster snapshot shows two A100 nodes with the 80 GB feature, not one as previously stated here.
@@ -80,8 +81,8 @@ Newest first. One or two lines per entry: what changed, never a result that was 
   - **Where its templates are not followed:**
     - They keep environments in `/scratch` and use `source activate` then `pip`. Ours build in course storage and call `$ENV/bin/python -m pip`.
     - Their sbatch scripts lack `set -euo pipefail`. Ours all have it.
-  - **Written:** `slurm/common.sh`, `site.env`, `env_setup.sbatch` (CPU), `env_check.sbatch` (`gpu-short`), `canaries.sbatch` (CPU), `copyoff_manifest.sbatch` (CPU); `scripts/pull_copyoff.sh` (laptop). Not yet run on Explorer.
-  - **Not yet written:** the top-up driver, training, evaluation, per-run copy, and the benchmark and pilot jobs. They wait for the training entry point, whose markers the driver reads.
+  - **Written:** `slurm/common.sh`, `site.env`, `env_setup.sbatch` (CPU), `env_check.sbatch` (`gpu-short`), `canaries.sbatch` (CPU), `topup.sh` with `recordleak/pipeline/topup.py` (login node), `copy_run.sbatch` and `copy_list.txt` (CPU), `copyoff_manifest.sbatch` (CPU); `scripts/pull_copyoff.sh` (laptop). Not yet run on Explorer.
+  - **Not yet written:** `train.sbatch`, `eval.sbatch`, and the benchmark and pilot jobs. They are thin wrappers around the training and evaluation entry points, which do not exist yet; the driver reports them as not written rather than submitting anything.
   - **In R0:** record `seff <jobid>` for every job.
   - **Before batch 1: a co-location check.** An 80 GB node holds 4 cards, so all four batch-1 jobs can land on one node.
     - Run the same short training segment alone and as four concurrent jobs pinned to one node with `--nodelist`.

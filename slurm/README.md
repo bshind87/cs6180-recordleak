@@ -29,7 +29,13 @@ Submit everything from the repo root on a login node; nothing here computes on t
 2. On the laptop: `scripts/pull_copyoff.sh <destination>` pulls through the transfer node and
    verifies every file by checksum.
 
+## Running the chain (D-034)
+
+`slurm/topup.sh R1 R2 R3 R4` shows what would be submitted; add `--submit` to do it. Run it on a
+login node at least once per training segment while four runs are active. It reads each run's
+stage from the markers in design.md §5 and never submits past the `gpu` cap.
+
 ## Not yet written
 
-The login-node top-up driver (D-034), training, evaluation, per-run copy, benchmark and pilot
-jobs. They wait for the training entry point.
+`train.sbatch`, `eval.sbatch`, benchmark and pilot jobs. They wait for the training and
+evaluation entry points.

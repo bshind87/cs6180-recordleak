@@ -41,8 +41,9 @@ third_party/nanoGPT/ †       vendored at a pinned commit; our changes kept as 
 recordleak/
   canary/                    schema, name generator, near-miss filter, templates, layout, generator CLI
   corpus/ †                  base text, injection, packing
-  train/ †                   deterministic resumable loader, Slurm scripts
+  train/ †                   deterministic resumable loader
   eval/ †                    extraction, exposure, role loss, bits stored
+  pipeline/                  login-node chain driver for Explorer (topup.py)
   analysis/ †
 configs/                     slice.toml, core.toml
 scripts/fetch_blocklists.py  real-name and place lists for the near-miss filter
