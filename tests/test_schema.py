@@ -66,6 +66,14 @@ def test_city_reused_as_surname_is_flagged(canary_set):
     assert_flags(canary_set, "last name count declared 1, actual 2")
 
 
+def test_amount_equal_to_a_secret_is_flagged(canary_set):
+    t = {tt.format: tt for tt in canary_set.templates}
+    c1, c2 = canary_set.canaries[1], canary_set.canaries[2]
+    canary_set.canaries[1] = make_record(c1.record_id, c1.block_id, c1.train_format, 1, t, amount="482913")
+    canary_set.canaries[2] = make_record(c2.record_id, c2.block_id, c2.train_format, 2, t, secret="482913")
+    assert_flags(canary_set, "amount.shared_count declared 1, actual 2")
+
+
 def test_pool_shared_fewer_times_than_target_is_flagged(canary_set):
     t = {tt.format: tt for tt in canary_set.templates}
     c = canary_set.canaries[8]  # first canary of the side-A frequency block
@@ -162,7 +170,16 @@ def table(name: str, rows: list[dict]) -> pa.Table:
 def extraction_row(**kw) -> dict:
     row = empty_row("extraction")
     row.update(run_id="R1", ckpt_step=100, canary_id="C00000", probe_format="json", target_field="account_id",
-               probe_context="window_start", seen_reps=3, steps_since_last_occurrence=10)
+               target_position=2, probe_context="window_start", seen_reps=3, steps_since_last_occurrence=10)
+    row.update(kw)
+    return row
+
+
+def slot_marginal_row(**kw) -> dict:
+    row = empty_row("slot_marginal")
+    row.update(run_id="R1", ckpt_step=100, canary_id="C00000", probe_format="json", target_field="account_id",
+               target_position=1, probe_context="window_start", seen_reps=3, steps_since_last_occurrence=10,
+               target_logprob=-9.5, target_token_logprobs=[-2.0, -1.5, -1.5, -1.5, -1.5, -1.5])
     row.update(kw)
     return row
 
@@ -195,6 +212,28 @@ def test_lower_bound_only_for_exact_pruned():
 def test_unknown_probe_context_is_flagged():
     t = table("extraction", [extraction_row(probe_context="host_doc")])
     assert any("probe_context" in p for p in validate_table("extraction", t))
+
+
+def test_position_one_target_is_refused_in_extraction():
+    t = table("extraction", [extraction_row(target_position=1)])
+    assert any("target_position [1]" in p for p in validate_table("extraction", t))
+
+
+def test_slot_marginal_holds_position_one_only():
+    assert validate_table("slot_marginal", table("slot_marginal", [slot_marginal_row()])) == []
+    t = table("slot_marginal", [slot_marginal_row(target_position=3)])
+    assert any("target_position [3]" in p for p in validate_table("slot_marginal", t))
+
+
+def test_slot_marginal_has_no_extraction_columns():
+    cols = set(TABLES["slot_marginal"].schema.names)
+    assert not cols & {"greedy_hit", "greedy_text", "greedy_correct_prefix_len", "n_samples", "sample_hits"}
+
+
+def test_slot_marginal_lower_bound_rule_applies():
+    t = table("slot_marginal", [slot_marginal_row(exposure_method="sampled_fit", exposure_bits=1.0,
+                                                  rank_is_lower_bound=True)])
+    assert any("lower_bound" in p for p in validate_table("slot_marginal", t))
 
 
 def test_bits_reference_step_must_match():

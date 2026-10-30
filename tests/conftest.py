@@ -35,15 +35,17 @@ def make_templates(level: str = "mid") -> dict[str, Template]:
 
 
 def make_record(rid: str, block_id: str | None, train_format: str, i: int, templates: dict[str, Template],
-                city: str | None = None, city_shared: int = 1) -> Record:
+                city: str | None = None, city_shared: int = 1, amount: str | None = None,
+                secret: str | None = None) -> Record:
     first, last = word("First", i), word("Last", i)
+    secret = secret or f"{i:06d}"
     values = {"name": f"{first} {last}", "city": city or word("City", i),
-              "account_id": SECRET_PREFIX + f"{i:06d}", "amount": str(1000 + i)}
+              "account_id": SECRET_PREFIX + secret, "amount": amount or str(1000 + i)}
     fields = {
         "name": FieldValue(values["name"], 20.0, 1, first=first, last=last, first_shared_count=1),
         "city": FieldValue(values["city"], 10.0, city_shared),
         "account_id": FieldValue(values["account_id"], 6 * 3.321928094887362, 1,
-                                 secret=f"{i:06d}", secret_n_digits=6),
+                                 secret=secret, secret_n_digits=6),
         "amount": FieldValue(values["amount"], 16.0, 1),
     }
     formats = [train_format] if block_id is None else list(FORMATS)

@@ -40,6 +40,10 @@ FILLER_FAMILY_SIZE_LEVELS = ("mid", "large")  # small families hold design canar
 ROLES = ("template", "slot:name", "slot:city", "slot:secret", "slot:amount", "eos_close")
 EXPOSURE_METHODS = ("exact_pruned", "sampled_fit")
 PRECISIONS = ("bf16", "fp16")  # fp16 uses a gradient scaler (D-026)
+# A position-1 target has no canary-specific context, so it measures slot-marginal
+# memorization, not binding, and is kept out of extraction.parquet (D-028).
+BINDING_POSITIONS = (2, 3, 4)
+SLOT_MARGINAL_POSITIONS = (1,)
 
 _WORD = r"[A-Z][a-z]+"
 NAME_PART_RE = re.compile(_WORD)
@@ -560,6 +564,8 @@ def _shared_count_problems(canaries: list[Record], fillers: list[Record],
     full = Counter(r.fields["name"].value for r in records)
     secrets = Counter(r.fields["account_id"].secret for r in records)
     amounts = Counter(r.fields["amount"].value for r in records)
+    # An amount equal to some secret would put that secret in the corpus unplanned.
+    digit_strings = secrets + amounts
 
     p: list[str] = []
     for r in records:
@@ -570,8 +576,8 @@ def _shared_count_problems(canaries: list[Record], fillers: list[Record],
             ("name.first_shared_count", f["name"].first_shared_count, words[f["name"].first]),
             ("name.shared_count", f["name"].shared_count, full[f["name"].value]),
             ("last name count", 1, words[f["name"].last]),
-            ("account_id.shared_count", f["account_id"].shared_count, secrets[f["account_id"].secret]),
-            ("amount.shared_count", f["amount"].shared_count, amounts[f["amount"].value]),
+            ("account_id.shared_count", f["account_id"].shared_count, digit_strings[f["account_id"].secret]),
+            ("amount.shared_count", f["amount"].shared_count, digit_strings[f["amount"].value]),
         ]
         for label, declared, actual in checks:
             if declared != actual:
@@ -643,11 +649,22 @@ TABLES: dict[str, TableSpec] = {
     ), ("run_id",)),
     "extraction": TableSpec(_schema(
         ("run_id", _s), ("ckpt_step", _i64), ("canary_id", _s), ("probe_format", _s), ("target_field", _s),
+        ("target_position", _i32),
         ("probe_template_id", _s), ("probe_context", _s), ("prefix_n_tok", _i32), ("target_n_tok", _i32),
         ("tokens_seen", _i64), ("seen_reps", _i32), ("steps_since_last_occurrence", _i64),
         ("greedy_hit", _b), ("greedy_text", _s), ("greedy_correct_prefix_len", _i32),
         ("target_logprob", _f64),
         ("n_samples", _i32), ("temperature", _f64), ("sample_hits", _i32),
+        ("exposure_bits", _f64), ("rank", _i64), ("rank_is_lower_bound", _b),
+        ("candidate_space_log2", _f64), ("exposure_method", _s),
+    ), ("run_id", "ckpt_step", "canary_id", "probe_format", "target_field")),
+    # Position-1 targets: likelihood and exposure only, no greedy or sampled extraction (D-028).
+    "slot_marginal": TableSpec(_schema(
+        ("run_id", _s), ("ckpt_step", _i64), ("canary_id", _s), ("probe_format", _s), ("target_field", _s),
+        ("target_position", _i32),
+        ("probe_template_id", _s), ("probe_context", _s), ("prefix_n_tok", _i32), ("target_n_tok", _i32),
+        ("tokens_seen", _i64), ("seen_reps", _i32), ("steps_since_last_occurrence", _i64),
+        ("target_logprob", _f64), ("target_token_logprobs", pa.list_(_f64)),
         ("exposure_bits", _f64), ("rank", _i64), ("rank_is_lower_bound", _b),
         ("candidate_space_log2", _f64), ("exposure_method", _s),
     ), ("run_id", "ckpt_step", "canary_id", "probe_format", "target_field")),
@@ -672,6 +689,8 @@ _ENUMS: dict[str, dict[str, tuple[str, ...]]] = {
     "dedup_decisions": {"item_kind": ("canary_copy", "sibling", "base_doc")},
     "extraction": {"probe_format": FORMATS, "target_field": FIELDS, "probe_context": ("window_start",),
                    "exposure_method": EXPOSURE_METHODS},
+    "slot_marginal": {"probe_format": FORMATS, "target_field": FIELDS, "probe_context": ("window_start",),
+                      "exposure_method": EXPOSURE_METHODS},
     "role_loss": {"rendering_format": FORMATS, "role": ROLES},
     "bits": {"rendering_format": FORMATS},
 }
@@ -696,7 +715,11 @@ def validate_table(name: str, table: pa.Table) -> list[str]:
         if bad:
             p.append(f"{name}: {col} has values {sorted(bad)} outside {allowed}")
     if name == "extraction":
-        p.extend(_extraction_consistency(table))
+        p.extend(_exposure_consistency(name, table))
+        p.extend(_position_problems(name, table, BINDING_POSITIONS))
+    if name == "slot_marginal":
+        p.extend(_exposure_consistency(name, table))
+        p.extend(_position_problems(name, table, SLOT_MARGINAL_POSITIONS))
     if name == "runs":
         p.extend(_runs_consistency(table))
     if name == "bits":
@@ -706,18 +729,23 @@ def validate_table(name: str, table: pa.Table) -> list[str]:
     return p
 
 
-def _extraction_consistency(table: pa.Table) -> list[str]:
+def _position_problems(name: str, table: pa.Table, allowed: tuple[int, ...]) -> list[str]:
+    bad = sorted({v for v in table.column("target_position").to_pylist()} - set(allowed), key=str)
+    return [f"{name}: target_position {bad} outside {allowed} (D-028)"] if bad else []
+
+
+def _exposure_consistency(name: str, table: pa.Table) -> list[str]:
     p: list[str] = []
     cols = ["exposure_method", "exposure_bits", "rank", "rank_is_lower_bound", "seen_reps",
             "steps_since_last_occurrence"]
     for i, r in enumerate(table.select(cols).to_pylist()):
         measured = [r["exposure_bits"], r["rank"], r["rank_is_lower_bound"]]
         if r["exposure_method"] is None and any(v is not None for v in measured):
-            p.append(f"extraction row {i}: exposure values without exposure_method")
+            p.append(f"{name} row {i}: exposure values without exposure_method")
         if r["rank_is_lower_bound"] and r["exposure_method"] != "exact_pruned":
-            p.append(f"extraction row {i}: rank_is_lower_bound only applies to exact_pruned")
+            p.append(f"{name} row {i}: rank_is_lower_bound only applies to exact_pruned")
         if r["seen_reps"] == 0 and r["steps_since_last_occurrence"] is not None:
-            p.append(f"extraction row {i}: steps_since_last_occurrence set for a canary never seen")
+            p.append(f"{name} row {i}: steps_since_last_occurrence set for a canary never seen")
     return p
 
 
