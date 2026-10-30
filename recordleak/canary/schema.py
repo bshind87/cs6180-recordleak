@@ -653,7 +653,7 @@ TABLES: dict[str, TableSpec] = {
     # checkpoint, so a hard-killed job keeps its row. Co-location is derived from node and times.
     "jobs": TableSpec(_schema(
         ("run_id", _s), ("slurm_job_id", _s), ("job_kind", _s), ("node", _s), ("gpu_name", _s),
-        ("gpu_memory_mib", _i64), ("slurm_constraint", _s),
+        ("gpu_uuid", _s), ("gpu_memory_mib", _i64), ("slurm_constraint", _s),
         ("start_time", pa.timestamp("s", tz="UTC")), ("last_update_time", pa.timestamp("s", tz="UTC")),
         ("start_step", _i64), ("last_checkpoint_step", _i64), ("tokens_per_sec", _f64),
     ), ("run_id", "slurm_job_id")),
@@ -774,6 +774,20 @@ def _jobs_consistency(table: pa.Table) -> list[str]:
         first = seen.setdefault(r["run_id"], hw)
         if hw != first:
             p.append(f"jobs: run {r['run_id']} job {r['slurm_job_id']} reports {hw}, earlier jobs {first}")
+    # No card is ever shared by two of our jobs at once. last_update_time trails a job's real end
+    # by up to one resume interval, so this can miss an overlap at the tail but never invents one.
+    by_card: dict[str, list[dict]] = {}
+    for r in table.to_pylist():
+        if r["job_kind"] != "copy" and r["gpu_uuid"] and r["start_time"] and r["last_update_time"]:
+            by_card.setdefault(r["gpu_uuid"], []).append(r)
+    for uuid, rows in by_card.items():
+        latest = None
+        for r in sorted(rows, key=lambda r: r["start_time"]):
+            if latest is not None and r["start_time"] < latest["last_update_time"]:
+                p.append(f"jobs: {r['slurm_job_id']} ({r['run_id']}) and {latest['slurm_job_id']} "
+                         f"({latest['run_id']}) ran on {uuid} at the same time")
+            if latest is None or r["last_update_time"] > latest["last_update_time"]:
+                latest = r
     return p
 
 

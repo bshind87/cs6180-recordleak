@@ -12,6 +12,29 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-036 · 2026-10-30 · Every GPU job runs on the 80 GB A100 class, one device per job
+
+Applies the pin decided in principle on 2026-10-30 (plan.md, decision points), now that `env_check` has measured both classes.
+
+**Decision.**
+- **Every GPU job requests `--gres=gpu:a100:1 --constraint=a100@80g`.** The 40 GB class is not used, and the classes are never mixed. A test on `slurm/*.sbatch` enforces the pair.
+- **One device per job.** A GPU job refuses to start unless `CUDA_VISIBLE_DEVICES` names exactly one device, and `jobs.parquet` records the card's UUID. No two of our jobs may overlap in time on one card, which is checked on `jobs.parquet`.
+- `env_check` is rerun after each maintenance window.
+
+**Evidence** (`env_check`, 2026-10-30, both with torch 2.5.1+cu121 and CUDA runtime 12.1):
+- Job 11506957, `--constraint=a100@80g`: d1028, `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 supported. Started at once.
+- Job 11506965, `--exclude=d1028,d1029`: d1026, `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16 supported. Queued about 40 minutes.
+
+**Alternatives considered.** The 40 GB class (proposed earlier on the wrong premise that only one node had 80 GB cards); accepting either class.
+
+**Reasoning.**
+- Both classes run the configured precision, so the pin is about availability, not capability. The snapshot of 2026-09-08 puts 8 of the 11 A100s in the 80 GB class (d1028, d1029), and batch 1 needs four concurrent jobs. The 40 GB class has 3 cards, and its one measured job waited about 40 minutes (one observation, not a queue model).
+- **Why one device per job.** The d1026 job asked for one GPU, but `nvidia-smi` in its header listed two. Whether that node fences off unallocated devices is not yet known. Batch 1's four jobs can share one node, so correctness must not depend on the answer.
+
+**Driven by.** User (2026-10-30), from the two `env_check` runs.
+
+---
+
 ## D-035 · 2026-10-30 · All compute ends by 2026-11-30; December is analysis and writeup only
 
 **Decision.**

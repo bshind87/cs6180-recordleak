@@ -222,6 +222,8 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 - **Vendored code.** nanoGPT is vendored at a pinned commit. Our changes are kept as separate commits and touch only data loading, checkpoint contents and the evaluation-checkpoint schedule (D-006).
 - **Learning-rate schedule** (D-025). Warmup–stable–decay: linear warmup over `warmup_frac`, constant until `decay_start_frac`, then decay to `min_lr`. Proposed: 0.02 and 0.80. The `middle` phase window plus its measurement interval must end before `decay_start_frac`.
 - **Precision and GPU** (D-026). `precision` (`bf16`, or `fp16` with a gradient scaler) and the GPU type are config values. A job refuses to start on a GPU that doesn't match. Every core run must match on both, which is checked on `runs.parquet`.
+  - **Pinned to the 80 GB A100** (D-036): every GPU job requests `--gres=gpu:a100:1 --constraint=a100@80g`. Measured by `env_check` on 2026-10-30: `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 (d1028); the 40 GB class (d1026) reports `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16. No run uses the 40 GB class.
+  - **One device per job.** Every GPU job refuses to start unless `CUDA_VISIBLE_DEVICES` names exactly one device, and records the card's UUID in `jobs.parquet`. Slurm gives concurrent jobs different cards, so this holds whether or not a node fences off unallocated devices (under investigation: the d1026 `env_check` job listed two GPUs in `nvidia-smi`).
 - **Loader.** Reads windows in a fixed order. A seed sets initialization and the order of windows *within* each spacing segment (D-019). The loader resumes from the step index.
 - **`occurrences.parquet`.** Written by the loader as windows are consumed: `run_id, item_id, occurrence_idx, step, window_idx`. Rows are committed in chunks together with each resume checkpoint (below).
 - **`seen_reps`.** The count of an item's rows in `occurrences` up to a given step. **All analysis uses this, never the planned count.** Every occurrence has full context by construction (D-017), so no partial-context count is kept.
@@ -297,10 +299,11 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 
 ### `jobs.parquet`: one row per Slurm job of a run
 
-`run_id, slurm_job_id, job_kind (train | eval | copy), node, gpu_name, gpu_memory_mib, slurm_constraint, start_time, last_update_time, start_step, last_checkpoint_step, tokens_per_sec`
+`run_id, slurm_job_id, job_kind (train | eval | copy), node, gpu_name, gpu_uuid, gpu_memory_mib, slurm_constraint, start_time, last_update_time, start_step, last_checkpoint_step, tokens_per_sec`
 
 - Written at job start and refreshed with each resume checkpoint, so a hard-killed job keeps its row.
 - Every GPU job of a run must report the same `gpu_name` and `gpu_memory_mib`. A constraint that silently stops matching, for example after maintenance, shows up as a data mismatch.
+- No two jobs may overlap in time on the same `gpu_uuid`. `last_update_time` trails a job's real end by up to one resume interval, so the check can miss an overlap at the tail but never reports a false one.
 - Co-location (several of our jobs on one node) is derived from `node` and the times, for checking timing differences.
 
 - `paired_run_id` is the same-seed run on the other corpus; it is NULL for the unpaired dedup and tokenizer runs.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 
 import pyarrow as pa
 import pytest
@@ -305,11 +306,28 @@ def test_core_runs_must_share_gpu_memory():
     assert any("disagree on gpu_memory_mib" in p for p in validate_table("runs", t))
 
 
-def job_row(job_id, memory, kind="train"):
+def job_row(job_id, memory, kind="train", run_id="R1", uuid=None, start=None, end=None):
     row = empty_row("jobs")
-    row.update(run_id="R1", slurm_job_id=job_id, job_kind=kind, gpu_name="NVIDIA A100-SXM4-80GB",
-               gpu_memory_mib=memory)
+    row.update(run_id=run_id, slurm_job_id=job_id, job_kind=kind, gpu_name="NVIDIA A100-SXM4-80GB",
+               gpu_memory_mib=memory, gpu_uuid=uuid, start_time=start, last_update_time=end)
     return row
+
+
+def test_two_jobs_on_one_card_at_once_are_flagged():
+    t0 = dt.datetime(2026, 11, 14, tzinfo=dt.timezone.utc)
+    h = lambda n: t0 + dt.timedelta(hours=n)
+    one_after_other = [job_row("1", 81920, uuid="GPU-a", start=h(0), end=h(8)),
+                       job_row("2", 81920, run_id="R2", uuid="GPU-a", start=h(8), end=h(16))]
+    different_cards = [job_row("1", 81920, uuid="GPU-a", start=h(0), end=h(8)),
+                       job_row("2", 81920, run_id="R2", uuid="GPU-b", start=h(1), end=h(9))]
+    assert validate_table("jobs", table("jobs", one_after_other)) == []
+    assert validate_table("jobs", table("jobs", different_cards)) == []
+    # The third job overlaps the first even though the second, shorter one ends before it starts.
+    shared = [job_row("1", 81920, uuid="GPU-a", start=h(0), end=h(8)),
+              job_row("2", 81920, run_id="R2", uuid="GPU-a", start=h(1), end=h(2)),
+              job_row("3", 81920, run_id="R3", uuid="GPU-a", start=h(3), end=h(9))]
+    problems = validate_table("jobs", table("jobs", shared))
+    assert sum("at the same time" in p for p in problems) == 2
 
 
 def test_jobs_of_one_run_must_report_the_same_gpu():

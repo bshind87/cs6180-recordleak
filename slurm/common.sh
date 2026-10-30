@@ -23,6 +23,8 @@ case "$RL_ENV/" in "$RL_DURABLE"/*) die "RL_ENV must be outside RL_DURABLE" ;; e
 export PYTHONNOUSERSITE=1 PIP_USER=0
 export PIP_CACHE_DIR="$RL_SCRATCH/cache/pip" CONDA_PKGS_DIRS="$RL_SCRATCH/cache/conda-pkgs"
 mkdir -p "$RL_SCRATCH" "$PIP_CACHE_DIR" "$CONDA_PKGS_DIRS"
+# CUDA numbers devices fastest-first by default; PCI order is what nvidia-smi and Slurm's gres indices use.
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
 
 # Lmod is not nounset-safe. `explorer` carries the download proxy: reload it after any purge.
 set +u
@@ -36,5 +38,23 @@ require_env() { [[ -x "$PY" ]] || die "no interpreter at $PY; run slurm/env_setu
 job_header() {
   echo "job ${SLURM_JOB_ID:-?} ${SLURM_JOB_NAME:-?} on $(hostname) at $(date -Is)"
   echo "repo $(git -C "$RL_REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
-  if [[ -n "${SLURM_JOB_GPUS:-${CUDA_VISIBLE_DEVICES:-}}" ]]; then nvidia-smi -L; fi
+  if [[ -n "${SLURM_JOB_GPUS:-${CUDA_VISIBLE_DEVICES:-}}" ]]; then gpu_report; fi
+}
+
+# What Slurm allocated beside what the job can see. If nvidia-smi lists more GPUs than the
+# allocation, the node does not fence devices off and CUDA_VISIBLE_DEVICES is the only fence.
+gpu_report() {
+  echo "gpu allocated: SLURM_JOB_GPUS=${SLURM_JOB_GPUS:-} SLURM_STEP_GPUS=${SLURM_STEP_GPUS:-}" \
+       "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-} GPU_DEVICE_ORDINAL=${GPU_DEVICE_ORDINAL:-}"
+  scontrol show job -d "$SLURM_JOB_ID" | grep -o 'GRES=[^ ]*' || true
+  echo "gpu visible to nvidia-smi (index, uuid, bus id):"
+  nvidia-smi --query-gpu=index,uuid,pci.bus_id --format=csv,noheader
+  echo "cgroup: $(tr '\n' ' ' < /proc/self/cgroup)"
+}
+
+# GPU jobs address exactly one device. Slurm gives concurrent jobs different GPUs, and this keeps
+# a job off every other one whether or not the node enforces isolation.
+require_single_gpu() {
+  local v=${CUDA_VISIBLE_DEVICES:-}
+  [[ -n "$v" && "$v" != *,* ]] || die "expected exactly one GPU in CUDA_VISIBLE_DEVICES, got '$v'"
 }

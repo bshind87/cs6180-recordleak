@@ -57,5 +57,5 @@ Every canary is fully synthetic: invented names and fictional cities, filtered a
 
 ## Status
 
-Design, schema and canary generator in place; O-12 is open ([design.md §9](docs/design.md#9-open-decisions)). No canary set has been generated with complete real-name lists yet, and nothing has been trained or measured.
+Design, schema, canary generator and the Explorer job scaffolding are in place; the environment is built on Explorer. No canary set has been generated on the cluster yet, and nothing has been trained or measured.
 Progress log, scope and schedule: [plan.md](docs/plan.md).
