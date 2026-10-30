@@ -1,7 +1,12 @@
 #!/bin/bash
-# Confirm the environment sees an A100 and supports the configured precision (D-026).
-# Prints the device string, so the 40 GB / 80 GB question is answered by measurement.
-#     mkdir -p logs && sbatch slurm/env_check.sbatch
+# Confirm the environment sees an A100 and supports the configured precision (D-026),
+# and print the device string and memory actually granted. The gres string is
+# gpu:a100 on every A100 node; only the a100@80g feature tells them apart. Run it
+# once on each class, so the memory size is measured rather than taken from the
+# 2026-09-08 snapshot (d1028 and d1029 carry the feature, d1026 does not):
+#     mkdir -p logs
+#     sbatch --constraint=a100@80g slurm/env_check.sbatch
+#     sbatch --exclude=d1028,d1029 slurm/env_check.sbatch
 #SBATCH --job-name=rl-envcheck
 #SBATCH --partition=gpu-short
 #SBATCH --gres=gpu:a100:1
