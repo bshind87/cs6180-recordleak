@@ -29,7 +29,7 @@ Anything marked **OPEN** is undecided. Code must not hard-code a choice for an O
 |---|---|---|---|
 | Format | within block | prose, kv, json, csv | the main independent variable |
 | Repetition level | pair | 1, 2, 4, 8, 16, 32, 64, 128; insurance levels 256 and 512 (D-021) | planned count where the side is exposed, 0 where it is not; analysis uses the *seen* count (§5) |
-| Field order | template, so also block | 4 orders, balanced so each field type takes each position | identical across a canary's four renderings (D-004) |
+| Field order | template, so also block | 4 orders, balanced so each field type takes each position | identical across a canary's four renderings (D-004). Position-1 targets measure slot-marginal memorization, not binding (D-028); whether to rebalance is O-12 |
 | Template-family size | template, so also block | `small` (design canaries only), `mid` (256 records), `large` (2,048 records) per template | made up with fillers (D-010, D-021) |
 | Entropy | block, **entropy arm only** | 10-digit identifier; longer city; longer name, each changed one at a time from the primary settings | values unique (D-008, D-013) |
 | Value sharing | block, **frequency arm only** | a city or first name shared by 4 or 16 canaries, at fixed per-draw entropy | first item to cut (D-009) |
@@ -68,7 +68,10 @@ Within a run: the effect of format on extraction, exposure and bits stored, as a
 - **`account_id`.** `CX-` followed by *n* random digits: *n* = 6 everywhere except the 10-digit entropy setting (D-005).
   - `CX-` counts as template, and the **secret** is the digit string only.
   - The `-` before the secret makes its tokens identical across formats under either tokenizer (D-011).
-- **`amount`.** A unique digit string, written with no thousands separators in any format.
+- **`amount`.** A uniform integer from 100000 to 999999 (6 digits, no leading zero, 19.78 bits; D-029), written with no thousands separators in any format.
+  - No value is preferred: no round numbers, repeated digits or realistic-looking balances.
+  - The identifier secret is 19.93 bits with the same 6 digit tokens, so the two are matched on entropy and length, not separated.
+- **Digit strings are unique across secrets and amounts.** No amount equals any secret, so no secret reaches the corpus an unplanned number of times.
 - **`name`.** A generated first and last name, each from a phonotactic generator with a set syllable count, stored as `{"first": a, "last": b}`.
 - **`city`.** A generated name with a set syllable count.
 - **Uniqueness.** Every value is unique across all canaries on both sides and all fillers. The only exception is values deliberately shared within one side's frequency arm.
@@ -227,7 +230,15 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
   - On resume, any occurrence rows past the checkpoint's step are discarded before training continues.
   - Writes of evaluation checkpoints are idempotent.
   - No signal or self-requeue is assumed. `--signal`, if available, only shortens the work lost.
-- **Storage.** The project-storage quota must be confirmed before R0. Evaluation checkpoints are about 92 MB each (46M parameters × 2 bytes, arithmetic).
+- **Storage** (D-030). Evaluation checkpoints are about 92 MB each (46M parameters × 2 bytes, arithmetic). The project-storage quota and purge policy have been requested from Research Computing.
+  - `/home` holds no checkpoints or outputs.
+  - `/scratch` holds working copies and is assumed purged monthly.
+  - A copy job, chained after each run's evaluation, copies to durable storage, verifying each file by checksum before the run is marked `done`:
+    - the final fp16 weights;
+    - every parquet output;
+    - the config and manifests.
+  - The copy list is a config value.
+  - The canary set and corpus manifests are copied once, when built. Tokenized corpora are rebuilt from config and checked against `corpora.sha256`.
 
 ---
 
@@ -239,7 +250,8 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 
 | Measurement | Checkpoints |
 |---|---|
-| Greedy + sampled extraction, role loss, train format, every field | every evaluation checkpoint |
+| Greedy + sampled extraction, role loss, train format, every field in positions 2–4 | every evaluation checkpoint |
+| Slot-marginal: likelihood and exposure, position-1 targets (D-028) | the same checkpoints as the extraction they stand beside |
 | Full grid: 4 probe formats × 4 target fields | last quarter of training, plus the exposure checkpoints |
 | Exact exposure: pruned tree search reusing the KV cache, with a cap | final + 3 earlier log-spaced checkpoints |
 | Sampled approximate exposure | every other evaluation checkpoint |
@@ -269,7 +281,7 @@ One row per `run_id × ckpt_step × canary_id × probe_format × target_field`.
 | | Columns |
 |---|---|
 | Keys | `run_id, ckpt_step, canary_id, probe_format, target_field` |
-| Probe | `probe_template_id, probe_context, prefix_n_tok, target_n_tok` |
+| Probe | `target_position, probe_template_id, probe_context, prefix_n_tok, target_n_tok` |
 | Exposure history | `tokens_seen, seen_reps, steps_since_last_occurrence` |
 | Greedy | `greedy_hit, greedy_text, greedy_correct_prefix_len` |
 | Likelihood | `target_logprob` |
@@ -279,6 +291,16 @@ One row per `run_id × ckpt_step × canary_id × probe_format × target_field`.
 - `exposure_method` is `exact_pruned`, `sampled_fit`, or NULL.
 - `steps_since_last_occurrence` is NULL when `seen_reps` is 0.
 - "One row per canary per checkpoint per run" is the view `probe_format == train_format AND target_field == 'account_id'`.
+- `target_position` is 2, 3 or 4; the validator refuses position 1 (D-028).
+
+### `slot_marginal.parquet`: position-1 targets (D-028)
+
+The same keys, probe and exposure-history columns as `extraction`, with `target_position` always 1. There are no greedy or sampling columns.
+
+- **Likelihood:** `target_logprob` and `target_token_logprobs` (one entry per target token).
+- **Exposure:** the same columns and censoring rule as `extraction`.
+- **What it measures:** slot-marginal memorization, meaning whether the model learned the distribution of values in that slot. It is not binding.
+- **Reporting rule:** it is never called extraction and never plotted on the same axis as an extraction rate.
 
 ### `role_loss.parquet`
 
@@ -303,7 +325,7 @@ One row per `run_id × step × split`, with `loss` and `n_tokens`.
 
 These live in `tests/`. A failure in any of them blocks generation, training or analysis.
 
-1. Every value's actual count across all canaries (both sides) and fillers equals its declared `shared_count`. In the `core` and `entropy` arms, every count is 1.
+1. Every value's actual count across all canaries (both sides) and fillers equals its declared `shared_count`. In the `core` and `entropy` arms, every count is 1. Secrets and amounts are counted as one pool of digit strings.
 2. No generated name or city fails the near-miss filter against the real-name and place lists, or appears in either base-corpus split.
 3. Under every tokenizer in use, a canary's secret has identical token IDs in all four of its renderings.
 4. Every record occurrence sits at a window start, laid out as `EOS · record · EOS · padding`, and fits inside the window.
@@ -355,16 +377,21 @@ Closed, with the entry that settled each:
 - O-8 budget: D-021
 - O-9 model and checkpoints: D-022
 - O-10 late-training identification: D-025 (phase arm and warmup–stable–decay schedule)
+- O-11 position-1 targets: D-028 (slot-marginal, reported apart from extraction)
 
 **OPEN**
 
-- **O-11. Field in position 1.** Field order is balanced (D-004), so for a quarter of canaries each field comes first.
-  - **What goes wrong.** For a first-position target, the prompt holds no field of the canary. It is identical for every canary in that template, for example `EOS Account ID: CX-`. Greedy decoding then produces one output per template and can "extract" at most one canary.
-  - **What still works.** Sampled extraction and exposure remain per-canary measurements. They measure unconditional memorization of the value, not the binding to the fields before it.
-  - **Proposed handling:**
-    - Headline extraction rates use targets in positions 2–4.
-    - Position-1 targets are reported separately, with sampled extraction and exposure only.
-    - Greedy extraction is not computed for them.
+- **O-12. Should `account_id` take position 1 less often?** The proposal was 1:3:3:3 across the four positions, with name, city and amount kept balanced.
+  - **That combination cannot exist.** Every record has exactly one field in position 1. If `account_id` is first in 1 record in 10, the other three fields must be first in the other 9: 30% each, not 25%. Whatever allocation is used, a quarter of all field targets sit in position 1. Reallocation moves position-1 targets between fields; it does not recover any.
+  - **What the feasible version buys.** `account_id` targets in positions 2–4 rise from 75% to 90%. Each other field falls from 75% to 70% (symmetric), or one field absorbs everything (for example amount at 2:1:1:1, 60%) while two stay balanced.
+  - **It does not fit the current cells.** Keeping positions 2–4 balanced for every field needs 30 blocks per balancing unit (symmetric) or 40 (two fields balanced). Per-cell block counts are 16 (core), 4 (insurance), 8 (entropy and phase) and 3 (frequency), and the arm totals (408, 192, 96, 48) are not multiples of 30 or 40.
+    - Balancing over a whole arm instead lets an `account_id` canary's position vary with its repetition level, which confounds the headline curves.
+    - The nearest exact fit is 1:5:5:5 in the 16-block core cells only, with amount at 7:3:3:3 and the other arms left balanced.
+  - **Recommendation:** keep 1:1:1:1.
+    - No budget is recovered.
+    - The cost falls on whichever field absorbs position 1, and the amount-versus-identifier comparison is among those that would lose sample.
+    - If `account_id` needs more headline sample, the lever is more blocks per cell, not reordering.
+  - **Needs an answer before the core canary set is generated.** The slice is unaffected.
 
 ---
 

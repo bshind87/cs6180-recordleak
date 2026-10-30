@@ -12,6 +12,69 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-030 · 2026-10-30 · Durable copies are a job in the chain; nothing durable lives in /home or /scratch
+
+**Decision.**
+- **Locations.**
+  - `/home` holds no checkpoints or outputs. It is capped at 75 GB, cannot be raised, and already holds caches.
+  - `/scratch` holds the working copies: resume checkpoints, evaluation checkpoints and in-progress outputs. It is assumed purged monthly.
+  - Durable storage (the project allocation, once Research Computing confirms one) holds everything needed in December.
+- **A copy job runs as each run completes,** chained after its evaluation job, not as a manual step at the end of the campaign. It copies:
+  - the final-checkpoint fp16 weights;
+  - every parquet output of the run;
+  - the run's config and manifests.
+
+  It verifies each copy by checksum before the run's status is set to `done`.
+- **The copy list is a config value,** so other evaluation checkpoints (for example the exposure checkpoints) can be added without code changes.
+- **The canary set and corpus manifests** are copied once, when built. Tokenized corpora are not copied: they are rebuilt from config and checked against the `sha256` recorded in `corpora`.
+
+**Alternatives considered.** Checkpoints in `/home` (15–20 GB would fit, but it shares a hard cap with environments and caches); one copy at the end of the campaign (a purge in between loses everything since the last copy).
+
+**Reasoning.** A monthly purge is survivable for resume checkpoints within a run and fatal for anything needed in December. Evaluation checkpoints other than those copied stay on scratch only, so after a purge, a new measurement on them means retraining.
+
+**Driven by.** User (2026-10-30). The quota and purge policy have been requested from Research Computing; nothing before R0 depends on them.
+
+---
+
+## D-029 · 2026-10-30 · Amounts have 6 digits, drawn uniformly
+
+**Decision.**
+- **Length.** `amount` is a uniform integer from 100000 to 999999: 6 digits, no leading zero, `log2(900,000)` = 19.78 bits.
+- **Uniformity.** Every value in the range is equally likely before uniqueness; there is no preference for round values, repeated digits or realistic-looking balances. Uniqueness only removes values already used.
+- **Secrets and amounts are drawn against one set of used digit strings,** and the shared-count check counts them together. With both at 6 digits, an amount equal to another canary's secret would otherwise put that secret in the corpus an unplanned number of times.
+
+**Alternatives considered.** 5 digits (the previous value); 7 digits.
+
+**Reasoning.**
+- **The arithmetic behind the request was off, so it is recorded here.** The request was for 6 digits to put amounts *above* the identifier on the entropy axis. 6-digit amounts are 19.78 bits, and the 6-digit identifier (leading zeros allowed) is 19.93 bits. They are matched to within 0.15 bits and have the same 6 digit tokens, not separated. (The old 5-digit amounts were 16.46 bits, not 16.6, because the leading digit cannot be zero.)
+- **Matching is a usable design.** With entropy and token length equal, an amount-versus-identifier difference is a field-type effect in either direction. Putting amounts above the identifier would need 7 digits (23.10 bits), and would add one token, so length would move with entropy as in L-4. A difference would then be interpretable only if amounts memorize faster.
+- **6 digits is kept pending the user's review** of this correction.
+
+**Driven by.** User (2026-10-30), with the entropy figures corrected.
+
+---
+
+## D-028 · 2026-10-30 · Position-1 targets measure slot-marginal memorization and are reported apart from extraction
+
+Closes the measurement half of O-11. The allocation of positions is O-12.
+
+**Decision.**
+1. **Headline extraction** uses targets in positions 2–4 only.
+2. **Position-1 targets are never called extraction.**
+   - They get per-token likelihood and exposure only: no greedy and no sampled extraction.
+   - The quantity is labelled *slot-marginal memorization*, not binding.
+   - The rows go to a separate table, `slot_marginal.parquet`, which has no extraction columns.
+   - `extraction.parquet` carries `target_position` and refuses position 1.
+   - No plot shows slot-marginal memorization on the same axis as an extraction rate.
+
+**Alternatives considered.** Sampled extraction at position 1, reported separately (the original proposal in O-11).
+
+**Reasoning.** A position-1 field has no canary-specific context: its prompt is the template prefix, identical for every canary in the family. What it measures is whether the model learned the distribution of values in that slot. In a large family the best behaviour is to emit some plausible value, and which one is arbitrary. That is a different quantity, not a weaker version of binding. Keeping it in its own table means the analysis cannot pick it up by accident.
+
+**Driven by.** O-11; user (2026-10-30).
+
+---
+
 ## D-027 · 2026-10-29 · Checkpoints: split storage, resumable after a hard kill without signals or requeue
 
 **Decision.**
