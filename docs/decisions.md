@@ -12,6 +12,24 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-031 · 2026-10-30 · Field positions stay balanced 1:1:1:1
+
+Closes O-12.
+
+**Decision.** Every field takes every position equally often, within every arm × repetition level, as now (D-004). If `account_id` needs more headline sample, blocks per cell are added; positions are not reallocated.
+
+**Alternatives considered.** `account_id` at 1:3:3:3 with the other fields balanced (proposed, infeasible); feasible unbalanced versions.
+
+**Reasoning.**
+- **The proposal was infeasible.** Every record has exactly one field in position 1, so a smaller position-1 share for one field means a larger share for another. A quarter of field targets sit in position 1 under any allocation; reallocation only moves them.
+- **The feasible versions cost more than they buy.** Raising `account_id` from 75% to 90% of its targets in positions 2–4 drops the other fields to 70% (or one of them to 60%).
+- **They don't fit the cells.** Exact versions need 30 or 40 blocks per balancing unit; the cells hold 16, 8, 4 and 3.
+- **Checked:** the current layout of `configs/core.toml` is balanced for every field within every arm × repetition level, the entropy and frequency arms included.
+
+**Driven by.** O-12; user (2026-10-30).
+
+---
+
 ## D-030 · 2026-10-30 · Durable copies are a job in the chain; nothing durable lives in /home or /scratch
 
 **Decision.**

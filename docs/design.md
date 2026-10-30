@@ -29,7 +29,7 @@ Anything marked **OPEN** is undecided. Code must not hard-code a choice for an O
 |---|---|---|---|
 | Format | within block | prose, kv, json, csv | the main independent variable |
 | Repetition level | pair | 1, 2, 4, 8, 16, 32, 64, 128; insurance levels 256 and 512 (D-021) | planned count where the side is exposed, 0 where it is not; analysis uses the *seen* count (§5) |
-| Field order | template, so also block | 4 orders, balanced so each field type takes each position | identical across a canary's four renderings (D-004). Position-1 targets measure slot-marginal memorization, not binding (D-028); whether to rebalance is O-12 |
+| Field order | template, so also block | 4 orders, balanced so each field type takes each position | identical across a canary's four renderings (D-004). Position-1 targets measure slot-marginal memorization, not binding (D-028); balance kept 1:1:1:1 (D-031) |
 | Template-family size | template, so also block | `small` (design canaries only), `mid` (256 records), `large` (2,048 records) per template | made up with fillers (D-010, D-021) |
 | Entropy | block, **entropy arm only** | 10-digit identifier; longer city; longer name, each changed one at a time from the primary settings | values unique (D-008, D-013) |
 | Value sharing | block, **frequency arm only** | a city or first name shared by 4 or 16 canaries, at fixed per-draw entropy | first item to cut (D-009) |
@@ -381,20 +381,11 @@ Closed, with the entry that settled each:
 - O-9 model and checkpoints: D-022
 - O-10 late-training identification: D-025 (phase arm and warmup–stable–decay schedule)
 - O-11 position-1 targets: D-028 (slot-marginal, reported apart from extraction)
+- O-12 position allocation: D-031 (kept 1:1:1:1)
 
 **OPEN**
 
-- **O-12. Should `account_id` take position 1 less often?** The proposal was 1:3:3:3 across the four positions, with name, city and amount kept balanced.
-  - **That combination cannot exist.** Every record has exactly one field in position 1. If `account_id` is first in 1 record in 10, the other three fields must be first in the other 9: 30% each, not 25%. Whatever allocation is used, a quarter of all field targets sit in position 1. Reallocation moves position-1 targets between fields; it does not recover any.
-  - **What the feasible version buys.** `account_id` targets in positions 2–4 rise from 75% to 90%. Each other field falls from 75% to 70% (symmetric), or one field absorbs everything (for example amount at 2:1:1:1, 60%) while two stay balanced.
-  - **It does not fit the current cells.** Keeping positions 2–4 balanced for every field needs 30 blocks per balancing unit (symmetric) or 40 (two fields balanced). Per-cell block counts are 16 (core), 4 (insurance), 8 (entropy and phase) and 3 (frequency), and the arm totals (408, 192, 96, 48) are not multiples of 30 or 40.
-    - Balancing over a whole arm instead lets an `account_id` canary's position vary with its repetition level, which confounds the headline curves.
-    - The nearest exact fit is 1:5:5:5 in the 16-block core cells only, with amount at 7:3:3:3 and the other arms left balanced.
-  - **Recommendation:** keep 1:1:1:1.
-    - No budget is recovered.
-    - The cost falls on whichever field absorbs position 1, and the amount-versus-identifier comparison is among those that would lose sample.
-    - If `account_id` needs more headline sample, the lever is more blocks per cell, not reordering.
-  - **Needs an answer before the core canary set is generated.** The slice is unaffected.
+None.
 
 ---
 
