@@ -82,6 +82,7 @@ Within a run: the effect of format on extraction, exposure and bits stored, as a
 
   Rejected draws are resampled and the rejection rate is logged. Separately, no generated value may appear anywhere in either base-corpus split.
 - **`space_log2`.** The log2 size of the generator's candidate space for that field under the block's settings. For identifiers it is exactly *n* × log2 10.
+  - **For names and cities it is nominal.** The near-miss filter rejects part of the space, and accepted draws are uniform over the accepted set only. Effective entropy is `space_log2 + log2(filter_accepted_fraction)`, with the fraction measured per syllable count in the generator manifest (`draw_stats.by_syllables`). Analysis uses the effective figure and states that it is estimated from measured acceptance.
 
 ### Templates
 

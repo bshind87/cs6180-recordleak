@@ -8,9 +8,10 @@ distinct strings, and the candidate space has exactly
 
     (|ONSETS| * |NUCLEI|) ** n * |CODAS|
 
-members. Every component is drawn uniformly, so each draw carries exactly
-``space_log2`` bits (design.md §2). Filtering and uniqueness rejection
-happen afterwards, in the generator.
+members. Every component is drawn uniformly, so each raw draw carries exactly
+``space_log2`` bits. Filtering and uniqueness rejection happen afterwards, in
+the generator; accepted values are uniform over the accepted set only, so
+their effective entropy is lower by the measured acceptance (design.md §2).
 """
 
 from __future__ import annotations
