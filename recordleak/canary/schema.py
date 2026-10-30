@@ -641,13 +641,22 @@ TABLES: dict[str, TableSpec] = {
         ("run_id", _s), ("paired_run_id", _s), ("seed", _i64), ("data_order_seed", _i64), ("corpus_id", _s),
         ("tokenizer_id", _s), ("canary_set_id", _s), ("n_layer", _i32), ("n_head", _i32), ("n_embd", _i32),
         ("block_size", _i32), ("n_params_total", _i64), ("n_params_nonembed", _i64), ("tokens_per_step", _i64),
-        ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("gpu_name", _s), ("precision", _s),
+        ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("gpu_name", _s), ("gpu_memory_mib", _i64),
+        ("slurm_constraint", _s), ("precision", _s),
         ("torch_version", _s), ("cuda_runtime", _s),
         ("lr_schedule", _s), ("warmup_frac", _f64), ("decay_start_frac", _f64),
         ("eval_ckpt_steps", pa.list_(_i64)), ("exposure_ckpt_steps", pa.list_(_i64)),
         ("phase_ckpt_steps", pa.list_(_i64)),
         ("code_commit", _s), ("nanogpt_commit", _s), ("status", _s),
     ), ("run_id",)),
+    # One row per Slurm job of a run, written at job start and refreshed with each resume
+    # checkpoint, so a hard-killed job keeps its row. Co-location is derived from node and times.
+    "jobs": TableSpec(_schema(
+        ("run_id", _s), ("slurm_job_id", _s), ("job_kind", _s), ("node", _s), ("gpu_name", _s),
+        ("gpu_memory_mib", _i64), ("slurm_constraint", _s),
+        ("start_time", pa.timestamp("s", tz="UTC")), ("last_update_time", pa.timestamp("s", tz="UTC")),
+        ("start_step", _i64), ("last_checkpoint_step", _i64), ("tokens_per_sec", _f64),
+    ), ("run_id", "slurm_job_id")),
     "extraction": TableSpec(_schema(
         ("run_id", _s), ("ckpt_step", _i64), ("canary_id", _s), ("probe_format", _s), ("target_field", _s),
         ("target_position", _i32),
@@ -687,6 +696,7 @@ _ENUMS: dict[str, dict[str, tuple[str, ...]]] = {
     "corpora": {"exposed_side": SIDES},
     "runs": {"precision": PRECISIONS, "lr_schedule": ("wsd",)},
     "placements": {"item_kind": ("canary", "filler")},
+    "jobs": {"job_kind": ("train", "eval", "copy")},
     "dedup_decisions": {"item_kind": ("canary_copy", "sibling", "base_doc")},
     "extraction": {"probe_format": FORMATS, "target_field": FIELDS, "probe_context": ("window_start",),
                    "exposure_method": EXPOSURE_METHODS},
@@ -723,6 +733,8 @@ def validate_table(name: str, table: pa.Table) -> list[str]:
         p.extend(_position_problems(name, table, SLOT_MARGINAL_POSITIONS))
     if name == "runs":
         p.extend(_runs_consistency(table))
+    if name == "jobs":
+        p.extend(_jobs_consistency(table))
     if name == "bits":
         rows = table.select(["ckpt_step", "reference_ckpt_step"]).to_pylist()
         if any(r["reference_ckpt_step"] is not None and r["reference_ckpt_step"] != r["ckpt_step"] for r in rows):
@@ -750,9 +762,25 @@ def _exposure_consistency(name: str, table: pa.Table) -> list[str]:
     return p
 
 
+def _jobs_consistency(table: pa.Table) -> list[str]:
+    """Every GPU job of a run must report the same device and memory: a constraint that stops
+    matching (for example after a maintenance window) shows up here, not as a timing surprise."""
+    seen: dict[str, tuple] = {}
+    p: list[str] = []
+    for r in table.to_pylist():
+        if r["job_kind"] == "copy":
+            continue
+        hw = (r["gpu_name"], r["gpu_memory_mib"])
+        first = seen.setdefault(r["run_id"], hw)
+        if hw != first:
+            p.append(f"jobs: run {r['run_id']} job {r['slurm_job_id']} reports {hw}, earlier jobs {first}")
+    return p
+
+
 # Paired runs must be identical in everything except which side they expose.
 _PAIR_MUST_MATCH = ("seed", "data_order_seed", "tokenizer_id", "canary_set_id", "n_layer", "n_head", "n_embd",
-                    "block_size", "tokens_per_step", "max_steps", "gpu_type", "precision", "torch_version",
+                    "block_size", "tokens_per_step", "max_steps", "gpu_type", "gpu_memory_mib", "slurm_constraint",
+                    "precision", "torch_version",
                     "cuda_runtime", "lr_schedule",
                     "warmup_frac", "decay_start_frac", "eval_ckpt_steps", "exposure_ckpt_steps",
                     "phase_ckpt_steps", "code_commit", "nanogpt_commit")
@@ -777,7 +805,7 @@ def _runs_consistency(table: pa.Table) -> list[str]:
             if r[col] != mate[col]:
                 p.append(f"runs: {rid} and {mate_id} differ on {col}")
     core = [r for r in rows.values() if r["paired_run_id"] is not None]
-    for col in ("gpu_type", "precision", "torch_version", "cuda_runtime"):
+    for col in ("gpu_type", "gpu_memory_mib", "slurm_constraint", "precision", "torch_version", "cuda_runtime"):
         values = sorted({str(r[col]) for r in core})
         if len(values) > 1:
             p.append(f"runs: paired (core) runs disagree on {col}: {values}")

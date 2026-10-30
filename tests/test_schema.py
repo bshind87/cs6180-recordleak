@@ -268,7 +268,7 @@ def test_pair_phase_mismatch_is_flagged(canary_set):
 
 def run_row(run_id, paired, **kw):
     row = empty_row("runs")
-    row.update(run_id=run_id, paired_run_id=paired, seed=1, gpu_type="A100-80GB", precision="bf16",
+    row.update(run_id=run_id, paired_run_id=paired, seed=1, gpu_type="A100-80GB", gpu_memory_mib=81920, precision="bf16",
                lr_schedule="wsd")
     row.update(kw)
     return row
@@ -297,6 +297,25 @@ def test_core_runs_must_share_torch_build():
     t = table("runs", [run_row("R1", "R2", torch_version="2.5.1+cu121"), run_row("R2", "R1", torch_version="2.5.1+cu121"),
                        run_row("R3", "R4", torch_version="2.5.1+cu124"), run_row("R4", "R3", torch_version="2.5.1+cu124")])
     assert any("disagree on torch_version" in p for p in validate_table("runs", t))
+
+
+def test_core_runs_must_share_gpu_memory():
+    t = table("runs", [run_row("R1", "R2", gpu_memory_mib=81920), run_row("R2", "R1", gpu_memory_mib=81920),
+                       run_row("R3", "R4", gpu_memory_mib=40960), run_row("R4", "R3", gpu_memory_mib=40960)])
+    assert any("disagree on gpu_memory_mib" in p for p in validate_table("runs", t))
+
+
+def job_row(job_id, memory, kind="train"):
+    row = empty_row("jobs")
+    row.update(run_id="R1", slurm_job_id=job_id, job_kind=kind, gpu_name="NVIDIA A100-SXM4-80GB",
+               gpu_memory_mib=memory)
+    return row
+
+
+def test_jobs_of_one_run_must_report_the_same_gpu():
+    assert validate_table("jobs", table("jobs", [job_row("1", 81920), job_row("2", 81920)])) == []
+    t = table("jobs", [job_row("1", 81920), job_row("2", 40960)])
+    assert any("reports" in p for p in validate_table("jobs", t))
 
 
 def test_unreciprocated_pair_is_flagged():

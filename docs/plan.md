@@ -6,6 +6,7 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-10-30.** D-032: 3-syllable first names, `name_long` 4 and 4, plain onsets. 4-syllable accepted space estimated at about 22.2B (interim lists). `runs` gains reported GPU memory and the constraint string; new `jobs` table. A100 pin decided in principle (`a100@80g`), pending `env_check`. Blocked on storage (Research Computing) and the SSA list. 64 tests pass.
 - **2026-10-30.** O-12 closed (D-031, positions stay balanced). `scripts/accepted_space.py` committed; on the interim lists (no SSA) it reproduces the earlier acceptance measurements, giving estimated accepted counts of about 73k (2 syllables, plain), 169k (2, cluster-only), 76M (3, plain) and 74M (3, cluster-only). L-19 added. The cluster snapshot shows two A100 nodes with the 80 GB feature, not one as previously stated here.
 - **2026-10-30.** D-028 to D-030 logged; O-12 opened (position allocation). Blocklist fetch script committed: Census and GeoNames fetched (162,253 name and 1,289,791 place strings); SSA refuses scripted downloads (HTTP 403) and must be saved from a browser. An interim slice in the scratchpad (not kept) without SSA measured near-miss rejection at 85% of name draws and 68% of city draws; filter acceptance measured at 9.9%, 33.8% and 32.5% for 2, 3 and 4 syllables (2,000 draws each). Slurm groundwork committed after reading `neu-hpc-skill`. 62 tests pass.
 - **2026-10-29.** Canary generator committed: name generator, near-miss filter, 64 templates, block layout, CLI. 53 tests pass locally. Dry runs without blocklists (scratchpad only, not kept): `core.toml` produced 744 pairs, 5,952 canaries and 34,432 fillers; `slice.toml` produced 5 pairs, 40 canaries and 236 fillers. Both validated. Not yet run with real name and place lists.
@@ -80,9 +81,14 @@ Newest first. One or two lines per entry: what changed, never a result that was 
   - **Written:** `slurm/common.sh`, `env_setup.sbatch` (CPU), `env_check.sbatch` (`gpu-short`), `canaries.sbatch` (CPU). Not yet run on Explorer.
   - **Not yet written:** training chain, evaluation, copy, and the benchmark and pilot jobs. They wait for the training entry point.
   - **In R0:** record `seff <jobid>` for every job.
+  - **Before batch 1: a co-location check.** An 80 GB node holds 4 cards, so all four batch-1 jobs can land on one node.
+    - Run the same short training segment alone and as four concurrent jobs pinned to one node with `--nodelist`.
+    - Compare `tokens_per_sec`, `seff` memory and wall time per checkpoint write.
+    - Host memory is 512 GB per node in the snapshot, so contention is expected to be small. This measures it rather than assuming it.
   - **Batching the core runs under the submit cap** (8 submitted, 4 running on `gpu`):
     - Each run holds at most one running and one pending job. When its training is complete, its evaluation job takes the same two slots.
-    - **Batch 1:** R1–R4 (seeds 1 and 2, both corpora). That is 8 of 8 submitted, so nothing else can be queued on `gpu` while it runs; BM, P1 and fixes must be done before it starts or use `gpu-short`, which has its own QOS.
+    - **Batch 1:** R1–R4 (seeds 1 and 2, both corpora). That is 8 of 8 submitted, so nothing else can be queued on `gpu` while it runs.
+    - **BM and P1 run on `gpu-short`,** which has its own QOS, so they never compete with core runs for the `gpu` cap.
     - **Batch 2:** R5 and R6 (seed 3), started as batch-1 runs finish, with the remaining slots going to batch-1 evaluations.
     - A pair's two runs go in the same batch.
 
@@ -99,7 +105,7 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 | After the dedup filter analysis | Run R7? | `dedup_decisions.parquet` | See DEFERRED |
 | Before the core runs (not R0) | Does checkpoint storage fit, and where is durable storage? | Research Computing's answer on a project allocation, its quota and purge policy (requested by the user) | Weights-only fp16 evaluation checkpoints plus one resume checkpoint per run (D-027), durable copies per D-030. If even that does not fit, thin the evaluation checkpoints outside the phase and exposure checkpoints. |
 | Once the SSA list is in place | First-name syllables and onset inventory | `scripts/accepted_space.py` with complete lists: estimated accepted counts for 2- and 3-syllable words, plain and cluster-only onsets | The user picks from the counts. Leading option: 3-syllable first names. Never loosen the filter (D-024). If first names move to 3 syllables, the entropy arm's `name_long` (now 3/4) needs a new setting. |
-| Before any training job is written | Which A100 class to pin | Two `env_check` runs, one per class; the snapshot of 2026-09-08 | One class only, never mixed. The snapshot shows the `a100@80g` feature on d1028 and d1029 (8 GPUs) and not on d1026 (3 GPUs), so a 40 GB pin would allow at most 3 concurrent jobs. The identical-loss check in R0 is a sanity test, not a gate. |
+| After both `env_check` runs | Confirm the A100 pin | The memory each class reports, measured, not the snapshot of 2026-09-08 (which predates a maintenance window) | Decided in principle: `--constraint=a100@80g`, one class only, never mixed. Applied only once `env_check` confirms 80 GB on that class. The identical-loss check in R0 is a sanity test, not a gate. |
 | Before the training chain is written | Can a job submit its own successor? | Research Computing's answer on calling `sbatch` from compute nodes | If yes, each job submits its successor at start. If no, a login-node top-up script submits the next job. Either way the next step is read from disk. |
 | After R0 | Does `--signal` help? | Research Computing's answer on `--signal` and requeue | The resume path works without either; a signal only shortens the work lost |
 
