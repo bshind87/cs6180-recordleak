@@ -6,7 +6,7 @@ id = "core-v1"
 seed = 20261029
 
 [values]
-amount_digits = 5
+amount_digits = 6  # D-029: uniform over 100000-999999
 
 # Primary generator settings (design.md §2). Syllable counts set the candidate space.
 [entropy.primary]

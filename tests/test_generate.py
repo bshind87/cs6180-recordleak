@@ -10,6 +10,7 @@ import pytest
 from recordleak.canary import generate as gen_mod
 from recordleak.canary.design import design_counts_per_template, filler_plan, layout
 from recordleak.canary.generate import ValueSource, generate
+from recordleak.canary.namegen import amount_string
 from recordleak.canary.nearmiss import NearMissFilter
 from recordleak.canary.schema import FORMATS, SIDES
 from recordleak.canary.templates import FIELD_ORDERS, build_templates
@@ -21,7 +22,7 @@ SMALL = tomllib.loads("""
 id = "test"
 seed = 7
 [values]
-amount_digits = 5
+amount_digits = 6
 [entropy.primary]
 secret_n_digits = 6
 city_syllables = 3
@@ -112,8 +113,30 @@ def test_ten_digit_secrets_only_in_entropy_arm(small_set):
         assert (n == 10) == (by_block[c.block_id].arm == "entropy")
 
 
+def test_amounts_are_uniform_over_the_digit_range():
+    # D-029: no preference for round values or repeated digits. 90,000 draws; each
+    # cell's expected share is 1/9 (leading digit) or 1/10 (others), checked to 1%.
+    rng = random.Random(1)
+    draws = [amount_string(rng, 6) for _ in range(90_000)]
+    assert all(len(a) == 6 and a[0] != "0" for a in draws)
+    lead = Counter(a[0] for a in draws)
+    assert all(abs(lead[d] / len(draws) - 1 / 9) < 0.01 for d in "123456789")
+    for pos in range(1, 6):
+        c = Counter(a[pos] for a in draws)
+        assert all(abs(c[d] / len(draws) - 0.1) < 0.01 for d in "0123456789"), pos
+    trailing_zero = sum(a.endswith("0") for a in draws) / len(draws)
+    all_same = sum(len(set(a)) == 1 for a in draws)
+    assert abs(trailing_zero - 0.1) < 0.01 and all_same <= 5  # 9 of 900,000 values are repdigits
+
+
+def test_secrets_and_amounts_never_share_a_digit_string(small_set):
+    secrets = {c.fields["account_id"].secret for c in small_set.canaries + small_set.fillers}
+    amounts = {c.fields["amount"].value for c in small_set.canaries + small_set.fillers}
+    assert not secrets & amounts
+
+
 def test_rejected_draws_are_resampled_and_counted(monkeypatch):
-    src = ValueSource(random.Random(0), NAMES, PLACES, None, set(), 5)
+    src = ValueSource(random.Random(0), NAMES, PLACES, None, set(), 6)
     seq = iter(["Ostravel", "Kelvorin", "Fodis"])
     monkeypatch.setattr(src.gen, "draw", lambda rng, n: next(seq))
     assert src.word(2, "city") == "Fodis"
@@ -122,7 +145,7 @@ def test_rejected_draws_are_resampled_and_counted(monkeypatch):
 
 
 def test_template_words_are_reserved():
-    src = ValueSource(random.Random(0), None, None, None, {"account", "balance"}, 5)
+    src = ValueSource(random.Random(0), None, None, None, {"account", "balance"}, 6)
     seq = iter(["Balance", "Fodis"])
     src.gen.draw = lambda rng, n: next(seq)
     assert src.word(2, "name") == "Fodis"

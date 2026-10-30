@@ -59,8 +59,8 @@ class ValueSource:
         self.rng, self.names, self.places, self.base_words = rng, names, places, base_words
         self.gen = WordGenerator()
         self.used_words = set(reserved_words)
-        self.used_secrets: set[str] = set()
-        self.used_amounts: set[str] = set()
+        # Secrets and amounts share one set: no digit string is both (design.md §2).
+        self.used_digits: set[str] = set()
         self.amount_digits = amount_digits
         self.stats = {"name": DrawStats(), "city": DrawStats()}
 
@@ -90,15 +90,15 @@ class ValueSource:
     def secret(self, n_digits: int) -> str:
         while True:
             s = digit_string(self.rng, n_digits)
-            if s not in self.used_secrets:
-                self.used_secrets.add(s)
+            if s not in self.used_digits:
+                self.used_digits.add(s)
                 return s
 
     def amount(self) -> str:
         while True:
             a = amount_string(self.rng, self.amount_digits)
-            if a not in self.used_amounts:
-                self.used_amounts.add(a)
+            if a not in self.used_digits:
+                self.used_digits.add(a)
                 return a
 
 
