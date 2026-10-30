@@ -11,3 +11,5 @@ runs/
 docs/*.pdf
 .pytest_cache/
 *.egg-info/
+slurm/site.env
+logs/

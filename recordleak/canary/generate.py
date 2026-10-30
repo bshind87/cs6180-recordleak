@@ -225,6 +225,14 @@ def _load_list(paths: list[str]) -> list[str]:
     return entries
 
 
+def _blocklist_sources(name_lists: list[str]) -> dict[str, Any] | None:
+    for p in name_lists:
+        f = Path(p).with_name("sources.json")
+        if f.exists():
+            return json.loads(f.read_text())
+    return None
+
+
 def _git_version() -> str:
     try:
         sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
@@ -275,7 +283,9 @@ def main(argv: list[str] | None = None) -> None:
         "blocklists": {"names": args.names, "places": args.places, "base_words": args.base_words,
                        "name_entries": len(names.entries) if names else 0,
                        "place_entries": len(places.entries) if places else 0,
-                       "allow_no_blocklists": args.allow_no_blocklists},
+                       "allow_no_blocklists": args.allow_no_blocklists,
+                       # Written by scripts/fetch_blocklists.py; says whether any source was skipped.
+                       "sources": _blocklist_sources(args.names)},
         "draw_stats": cs.stats,
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
