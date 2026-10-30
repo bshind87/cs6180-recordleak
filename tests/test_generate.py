@@ -144,6 +144,13 @@ def test_rejected_draws_are_resampled_and_counted(monkeypatch):
     assert stats["draws"] == 3 and sum(stats["near_miss_rejections"].values()) == 2
 
 
+def test_draw_stats_are_kept_by_syllable_count(small_set):
+    by_syl = small_set.stats["by_syllables"]
+    assert set(by_syl) == {"2", "3"}
+    assert sum(d["draws"] for d in by_syl.values()) == small_set.stats["name"]["draws"] + small_set.stats["city"]["draws"]
+    assert all(d["nominal_space_log2"] > 0 for d in by_syl.values())
+
+
 def test_template_words_are_reserved():
     src = ValueSource(random.Random(0), None, None, None, {"account", "balance"}, 6)
     seq = iter(["Balance", "Fodis"])

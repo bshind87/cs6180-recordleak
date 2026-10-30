@@ -63,24 +63,31 @@ class ValueSource:
         self.used_digits: set[str] = set()
         self.amount_digits = amount_digits
         self.stats = {"name": DrawStats(), "city": DrawStats()}
+        # Both lists apply to both kinds, so acceptance depends on syllable count only.
+        # The accepted set is |space| * acceptance, so effective entropy is measured here.
+        self.by_syllables: dict[int, DrawStats] = {}
 
     def word(self, syllables: int, kind: str) -> str:
-        stats = self.stats[kind]
+        both = (self.stats[kind], self.by_syllables.setdefault(syllables, DrawStats()))
         for _ in range(MAX_CONSECUTIVE_FAILURES):
             w = self.gen.draw(self.rng, syllables)
-            stats.draws += 1
+            for st in both:
+                st.draws += 1
             key = w.lower()
             if key in self.used_words:
-                stats.duplicates += 1
+                for st in both:
+                    st.duplicates += 1
                 continue
             if self.base_words is not None and key in self.base_words:
-                stats.base_corpus_hits += 1
+                for st in both:
+                    st.base_corpus_hits += 1
                 continue
             # Names and cities are both checked against both lists (D-024).
             for f in (self.names, self.places):
                 hit = f.check(w) if f is not None else None
                 if hit is not None:
-                    stats.rejections[hit.rule] += 1
+                    for st in both:
+                        st.rejections[hit.rule] += 1
                     break
             else:
                 self.used_words.add(key)
@@ -198,6 +205,13 @@ def generate(cfg: Mapping[str, Any], names: NearMissFilter | None = None, places
 
     raise_if(validate_canary_set(blocks, templates, pools, canaries, fillers, primary))
     stats = {kind: s.as_dict() for kind, s in src.stats.items()}
+    stats["by_syllables"] = {}
+    for syl, st in sorted(src.by_syllables.items()):
+        d = st.as_dict()
+        d["nominal_space_log2"] = gen.space_log2(syl)
+        filtered = st.draws - st.duplicates - st.base_corpus_hits  # draws that reached the near-miss filter
+        d["filter_accepted_fraction"] = 1 - sum(st.rejections.values()) / filtered if filtered else None
+        stats["by_syllables"][str(syl)] = d
     return CanarySet(blocks, templates, pools, canaries, fillers, primary, stats)
 
 
