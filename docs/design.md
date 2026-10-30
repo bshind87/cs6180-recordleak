@@ -232,15 +232,32 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
   - On resume, any occurrence rows past the checkpoint's step are discarded before training continues.
   - Writes of evaluation checkpoints are idempotent.
   - No signal or self-requeue is assumed. `--signal`, if available, only shortens the work lost.
-- **Storage** (D-030). Evaluation checkpoints are about 92 MB each (46M parameters × 2 bytes, arithmetic). The project-storage quota and purge policy have been requested from Research Computing.
-  - `/home` holds no checkpoints or outputs.
-  - `/scratch` holds working copies and is assumed purged monthly.
-  - A copy job, chained after each run's evaluation, copies to durable storage, verifying each file by checksum before the run is marked `done`:
+- **Chain driver** (D-034). Jobs never submit jobs. A top-up script, run by hand on a login node, does all submission. It only reads state and calls `squeue`, `sacct` and `sbatch`; it computes nothing.
+  - **State comes from disk, not from job IDs.** Each run's next step is read from markers its jobs write:
+    - training progress in the resume checkpoint;
+    - an evaluation-complete marker;
+    - a copy-verified marker in durable storage.
+  - **Dependencies.** `afterany` is used only on jobs still in the queue, checked through `squeue`/`sacct`, because a dependency on a job that has left the queue is rejected.
+  - **Idempotent.** Running it twice submits nothing new.
+  - **Caps.** It respects the `gpu` cap of 8 submitted and 4 running per user, split fairly across active runs. Each run's chain is queued as deep as its share allows; surplus segments that find training complete exit at once.
+  - **Cadence.** With four runs at the cap, each run has one queued successor, so the script must run at least once per segment length (up to 8 hours) or that run idles. Idling loses time, never work. With fewer active runs, chains are queued deeper and the script can run less often.
+  - **Order.** Training segments, then the evaluation job on `gpu`, then the copy job on `short` (a separate QOS).
+- **Storage** (D-030, D-033). Evaluation checkpoints are about 92 MB each (46M parameters × 2 bytes, arithmetic).
+  - **Durable:** `/courses/CS6180.202710/students/shinde.b`, the CS6180 course allocation (1 TB per course, archived rather than purged).
+    - `recordleak/` (`RL_DURABLE`) holds exactly the copy-off set.
+    - `envs/recordleak` holds the conda environment, outside `RL_DURABLE`.
+  - **`/home`** (about 50 GB, never purged, shared with other work) holds code only.
+  - **`/scratch`** (about 10 TB, purged each semester) holds working copies: resume checkpoints with optimizer state, intermediate evaluation checkpoints, packed corpora.
+  - **Copy job, per run.** On `short`, after the run's evaluation, it copies to `RL_DURABLE/runs/<run_id>/`, verifying each file by checksum before the run is marked `done`:
     - the final fp16 weights;
-    - every parquet output;
+    - every parquet output of the run, `occurrences` included;
     - the config and manifests.
-  - The copy list is a config value.
-  - The canary set and corpus manifests are copied once, when built. Tokenized corpora are rebuilt from config and checked against `corpora.sha256`.
+
+    The copy list is a config value.
+  - **Copied once, when built:** the canary set and its manifest (written straight to `RL_DURABLE/canaries/`), and each corpus's `placements.parquet` and manifest (`RL_DURABLE/corpora/`). Packed corpora are not copied: they are rebuilt from config and checked against `corpora.sha256`.
+  - **Copy-off to the laptop** (D-033), by 2026-11-30:
+    - `slurm/copyoff_manifest.sbatch` writes `MANIFEST.sha256` over everything in `RL_DURABLE`. It refuses if a resume checkpoint, intermediate checkpoint or packed corpus is found there.
+    - `scripts/pull_copyoff.sh` pulls through `xfer.discovery.neu.edu` and verifies by checksum. A missing, extra or changed file fails.
 
 ---
 

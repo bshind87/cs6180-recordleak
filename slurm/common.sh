@@ -8,16 +8,18 @@ die() { echo "error: $*" >&2; exit 1; }
 
 RL_REPO=${SLURM_SUBMIT_DIR:?submit with sbatch from the repo root}
 [[ -f "$RL_REPO/slurm/common.sh" ]] || die "submit from the repo root, not $RL_REPO"
-[[ -f "$RL_REPO/slurm/site.env" ]] || die "copy slurm/site.env.example to slurm/site.env and fill it in"
+[[ -f "$RL_REPO/slurm/site.env" ]] || die "slurm/site.env is missing"
 source "$RL_REPO/slurm/site.env"
 for v in RL_DURABLE RL_ENV RL_SCRATCH; do
   [[ -n "${!v:-}" && "${!v}" != *CHANGEME* ]] || die "$v is not set in slurm/site.env"
 done
 for v in RL_DURABLE RL_ENV; do
-  case "${!v}" in /home/*|/scratch/*|"$HOME"/*) die "$v must be in project storage, not ${!v}" ;; esac
+  case "${!v}" in /home/*|/scratch/*|"$HOME"/*) die "$v must be in course or project storage, not ${!v}" ;; esac
 done
+# Copy-off takes all of RL_DURABLE, so the environment must not live inside it.
+case "$RL_ENV/" in "$RL_DURABLE"/*) die "RL_ENV must be outside RL_DURABLE" ;; esac
 
-# Keep caches and user-site installs out of /home (75 GB, cannot be raised).
+# Keep caches and user-site installs out of /home (about 50 GB, shared with other work).
 export PYTHONNOUSERSITE=1 PIP_USER=0
 export PIP_CACHE_DIR="$RL_SCRATCH/cache/pip" CONDA_PKGS_DIRS="$RL_SCRATCH/cache/conda-pkgs"
 mkdir -p "$RL_SCRATCH" "$PIP_CACHE_DIR" "$CONDA_PKGS_DIRS"

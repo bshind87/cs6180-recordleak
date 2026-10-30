@@ -6,6 +6,7 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-10-30.** D-033 to D-035: durable storage is the CS6180 course allocation; the chain is driven by a login-node top-up script; all compute ends 11-27, copy-off to the laptop 11-30, December is analysis only. `slurm/site.env` committed with the course paths. Copy-off manifest job and laptop pull-and-verify script committed; the verify step was exercised locally on a fake tree (clean, changed, extra and missing file).
 - **2026-10-30.** D-032: 3-syllable first names, `name_long` 4 and 4, plain onsets. 4-syllable accepted space estimated at about 22.2B (interim lists). `runs` gains reported GPU memory and the constraint string; new `jobs` table. A100 pin decided in principle (`a100@80g`), pending `env_check`. Blocked on storage (Research Computing) and the SSA list. 64 tests pass.
 - **2026-10-30.** O-12 closed (D-031, positions stay balanced). `scripts/accepted_space.py` committed; on the interim lists (no SSA) it reproduces the earlier acceptance measurements, giving estimated accepted counts of about 73k (2 syllables, plain), 169k (2, cluster-only), 76M (3, plain) and 74M (3, cluster-only). L-19 added. The cluster snapshot shows two A100 nodes with the 80 GB feature, not one as previously stated here.
 - **2026-10-30.** D-028 to D-030 logged; O-12 opened (position allocation). Blocklist fetch script committed: Census and GeoNames fetched (162,253 name and 1,289,791 place strings); SSA refuses scripted downloads (HTTP 403) and must be saved from a browser. An interim slice in the scratchpad (not kept) without SSA measured near-miss rejection at 85% of name draws and 68% of city draws; filter acceptance measured at 9.9%, 33.8% and 32.5% for 2, 3 and 4 syllables (2,000 draws each). Slurm groundwork committed after reading `neu-hpc-skill`. 62 tests pass.
@@ -56,18 +57,19 @@ Newest first. One or two lines per entry: what changed, never a result that was 
     - a CPU job for the corpus build and the dedup filter analysis;
     - a GPU training job, run as a chain linked by `--dependency=afterany`, that resumes from the latest checkpoint after a hard kill at 8 hours (D-027), verified by deliberately killing a job mid-run;
     - a separate GPU evaluation job per run, so that IdleBot never sees an idle GPU between phases;
-    - the benchmark and pilot jobs, using `gpu-short` (2 hours) where they fit;
-    - `afterok` dependencies for build → train → eval.
+    - the benchmark and pilot jobs, on `gpu-short` (2 hours);
+    - a CPU copy job per run, after its evaluation (D-030).
+  - **Chain driver** (D-034): a top-up script run by hand on a login node submits every job, reading each run's state from disk and keeping within the submit cap. Jobs never submit jobs. See design.md §5 for the cadence it needs.
   - **Every script:**
     - starts with `set -euo pipefail`;
     - requests `--gres=gpu:a100:1` explicitly;
     - loads `anaconda3/2024.06` and a CUDA module;
     - runs `module load explorer` again after any `module purge`, so the download proxy keeps working.
   - **Environment.**
-    - Built with `--prefix` in project storage, never in `/home` (capped) or `/scratch` (purged monthly).
+    - Built with `--prefix` in `envs/recordleak` in the course allocation (D-033), never in `/home` (about 50 GB, shared) or `/scratch` (purged each semester).
     - Packages installed with `$ENV/bin/python -m pip`, never after `source activate`, which can silently install into home.
     - Large transfers go through `xfer.discovery.neu.edu`.
-  - **Durable copies** (D-030): a CPU copy job chained after each run's evaluation, verified by checksum.
+  - **Durable storage** (D-033): `/courses/CS6180.202710/students/shinde.b/recordleak`, set in `slurm/site.env`. Copy-off to the laptop by checksum manifest (`slurm/copyoff_manifest.sbatch`, `scripts/pull_copyoff.sh`).
   - **Read before writing the scripts:** `github.com/pranavpatel08/neu-hpc-skill` at commit `02fe0e2`. It is a cluster snapshot of 2026-09-08, not a measurement of ours. Taken from it, to re-check with its `verify_cluster.sh`:
     - **Submit cap.** The `gpu` QOS allows 8 submitted and 4 running jobs per user. Whole chains for four runs cannot be pre-submitted, so each run keeps at most one running and one pending job.
     - **Dependencies.** `afterok` on a job that has aged out of the queue is rejected, so dependencies are resolved through `sacct`, and each job checks its inputs on disk.
@@ -76,10 +78,10 @@ Newest first. One or two lines per entry: what changed, never a result that was 
     - **Driver** supports CUDA up to 12.8, so the torch wheel is cu121, never cu13x.
     - **Maintenance** is the first Tuesday of each month: 2026-11-03 and 2026-12-01. Jobs that cannot finish before it will not start.
   - **Where its templates are not followed:**
-    - They keep environments in `/scratch` and use `source activate` then `pip`. Ours build in project storage and call `$ENV/bin/python -m pip`.
+    - They keep environments in `/scratch` and use `source activate` then `pip`. Ours build in course storage and call `$ENV/bin/python -m pip`.
     - Their sbatch scripts lack `set -euo pipefail`. Ours all have it.
-  - **Written:** `slurm/common.sh`, `env_setup.sbatch` (CPU), `env_check.sbatch` (`gpu-short`), `canaries.sbatch` (CPU). Not yet run on Explorer.
-  - **Not yet written:** training chain, evaluation, copy, and the benchmark and pilot jobs. They wait for the training entry point.
+  - **Written:** `slurm/common.sh`, `site.env`, `env_setup.sbatch` (CPU), `env_check.sbatch` (`gpu-short`), `canaries.sbatch` (CPU), `copyoff_manifest.sbatch` (CPU); `scripts/pull_copyoff.sh` (laptop). Not yet run on Explorer.
+  - **Not yet written:** the top-up driver, training, evaluation, per-run copy, and the benchmark and pilot jobs. They wait for the training entry point, whose markers the driver reads.
   - **In R0:** record `seff <jobid>` for every job.
   - **Before batch 1: a co-location check.** An 80 GB node holds 4 cards, so all four batch-1 jobs can land on one node.
     - Run the same short training segment alone and as four concurrent jobs pinned to one node with `--nodelist`.
@@ -89,7 +91,7 @@ Newest first. One or two lines per entry: what changed, never a result that was 
     - Each run holds at most one running and one pending job. When its training is complete, its evaluation job takes the same two slots.
     - **Batch 1:** R1–R4 (seeds 1 and 2, both corpora). That is 8 of 8 submitted, so nothing else can be queued on `gpu` while it runs.
     - **BM and P1 run on `gpu-short`,** which has its own QOS, so they never compete with core runs for the `gpu` cap.
-    - **Batch 2:** R5 and R6 (seed 3), started as batch-1 runs finish, with the remaining slots going to batch-1 evaluations.
+    - **Batch 2:** R5 and R6 (seed 3), started as batch-1 runs finish. The remaining slots go to batch-1 evaluations, then to R7 and R8 if they are promoted (D-035).
     - A pair's two runs go in the same batch.
 
 ---
@@ -100,14 +102,12 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 
 | When | Question | Evidence | Default if the evidence is clear |
 |---|---|---|---|
-| After the exposure benchmark, R0 and P1 | 3 × {A, B} or 2 × {A, B}? | Measured training throughput and evaluation cost per checkpoint, scaled to the core budget | 3 × {A, B}; drop to 2 × {A, B} only if the six runs plus their evaluation do not fit before 2026-11-25 |
+| After the exposure benchmark, R0 and P1 | 3 × {A, B} or 2 × {A, B}? | Measured training throughput and evaluation cost per checkpoint, scaled to the core budget | 3 × {A, B}; drop to 2 × {A, B} only if the six runs plus their evaluation and copies do not fit before 2026-11-27 (D-035) |
 | After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512 | If nothing does: stop and redesign the ladder or the model size before building the core corpora |
-| After the dedup filter analysis | Run R7? | `dedup_decisions.parquet` | See DEFERRED |
-| Before the core runs (not R0) | Does checkpoint storage fit, and where is durable storage? | Research Computing's answer on a project allocation, its quota and purge policy (requested by the user) | Weights-only fp16 evaluation checkpoints plus one resume checkpoint per run (D-027), durable copies per D-030. If even that does not fit, thin the evaluation checkpoints outside the phase and exposure checkpoints. |
-| Once the SSA list is in place | First-name syllables and onset inventory | `scripts/accepted_space.py` with complete lists: estimated accepted counts for 2- and 3-syllable words, plain and cluster-only onsets | The user picks from the counts. Leading option: 3-syllable first names. Never loosen the filter (D-024). If first names move to 3 syllables, the entropy arm's `name_long` (now 3/4) needs a new setting. |
+| 2026-11-13, after the dedup filter analysis | Run R7 and R8? | `dedup_decisions.parquet`; measured throughput | See DEFERRED. Either runs only if it can be trained, evaluated and copied by 2026-11-27 (D-035). |
+| Once the SSA list is in place | Do the final accepted counts change D-032? | `scripts/accepted_space.py` with complete lists | D-032 stands unless the counts reverse it; the counts are reported either way. Never loosen the filter (D-024). |
 | After both `env_check` runs | Confirm the A100 pin | The memory each class reports, measured, not the snapshot of 2026-09-08 (which predates a maintenance window) | Decided in principle: `--constraint=a100@80g`, one class only, never mixed. Applied only once `env_check` confirms 80 GB on that class. The identical-loss check in R0 is a sanity test, not a gate. |
-| Before the training chain is written | Can a job submit its own successor? | Research Computing's answer on calling `sbatch` from compute nodes | If yes, each job submits its successor at start. If no, a login-node top-up script submits the next job. Either way the next step is read from disk. |
-| After R0 | Does `--signal` help? | Research Computing's answer on `--signal` and requeue | The resume path works without either; a signal only shortens the work lost |
+| In R0 | Does `--signal` reach the job? | A test submission with `--signal`, read from the job log; no Research Computing ticket | The resume path works without it; a signal only shortens the work lost. |
 
 ---
 
@@ -117,8 +117,8 @@ Each item is promoted only when its trigger is met. Items are listed in priority
 
 | Item | Answers | Trigger to promote |
 |---|---|---|
-| R7: dedup training run | Unknown 3, downstream half | The filter analysis shows the filter does something worth measuring. If exact dedup simply collapses every canary to one copy, the experiment is first redesigned around near-duplicate siblings and that redesign is logged as a decision. |
-| R8: BPE tokenizer run | Unknown 4 | R7 is launched or ruled out, and a GPU slot is free by 2026-12-02. Otherwise this is dropped. |
+| R7: dedup training run | Unknown 3, downstream half | Decided 2026-11-13: the filter analysis shows the filter does something worth measuring, and the run fits in batch 2's spare slots by 2026-11-27. If exact dedup simply collapses every canary to one copy, the experiment is first redesigned around near-duplicate siblings and that redesign is logged as a decision. |
+| R8: BPE tokenizer run | Unknown 4 | Decided 2026-11-13, after R7: a batch-2 slot is free and the run fits by 2026-11-27. Otherwise this is dropped. |
 | Exact exposure for the 10-digit setting | Entropy arm, exposure version | The benchmark shows room in the evaluation budget. Otherwise the 10-digit setting reports extraction only (D-005). |
 
 ---
@@ -169,11 +169,11 @@ Planned dates; progress is recorded in the log at the top.
 | Fri 2026-11-06 | Canary generator; nanoGPT vendored with the loader swap; invariant tests passing on the slice build; **BM measured; R0 done: one measured number, extraction rate for exposed vs unexposed canaries.** |
 | Tue 2026-11-10 | **P1 done and the ladder decision logged.** |
 | Fri 2026-11-13 | Full canary set; corpora A and B built, with all tests passing. **Dedup filter analysis done.** Slurm resume verified by a forced kill. Evaluation harness covers every results table. The 3 × {A, B} decision logged. |
-| Fri 2026-11-20 | Six core runs (two batches) trained and evaluated. |
-| Wed 2026-11-25 | First pass of the core analysis (Unknowns 1, 2, 5, 6; bits vs extraction; late-training shape). Go or no-go on R7. |
-| Thu–Sun 2026-11-26 to 11-29 | Thanksgiving: buffer, no milestone. |
-| Tue 2026-12-01 | **Blackout: Explorer maintenance.** Same rules as 11-03. Core evaluation must be finished, or not yet started, by the evening of 11-30. |
-| Fri 2026-12-04 | Deferred runs launched as their triggers allow, and evaluated. R8 is launched by 12-02 or dropped. |
-| Fri 2026-12-11 | Analysis frozen. Every plot regenerates from the parquet tables with one command. Writeup drafted. |
-| Mon 2026-12-14 | **Copy-out.** If durable storage is a `/courses` allocation, it is deleted when the course ends: copy everything needed after the semester (canary sets, parquet tables, final weights, manifests) to storage that outlives the course, and verify checksums. |
-| Wed 2026-12-16 | Final presentation, repo and reproducible plots. |
+| Sat 2026-11-14 | Batch 1 (R1–R4) starts, after the co-location check. |
+| Fri 2026-11-20 | Batch 1 trained and evaluated; batch 2 (R5, R6, plus R7 and R8 if promoted) running. |
+| Fri 2026-11-27 | **Compute ends.** Every run trained, evaluated and copied to durable storage. The Thanksgiving days (11-26 to 11-29) are compute days, so the top-up script still has to be run on them (D-034). |
+| Sat–Sun 2026-11-28 to 11-29 | Buffer. |
+| Mon 2026-11-30 | **Copy-off to the laptop** (D-033): `copyoff_manifest.sbatch`, then `pull_copyoff.sh`, verified by checksum. Must finish before the 12-01 maintenance window. |
+| Tue 2026-12-01 | Explorer maintenance. No effect: no compute in December (D-035). |
+| Fri 2026-12-11 | First-pass and final core analysis (Unknowns 1, 2, 5, 6; bits vs extraction; late-training shape), from the laptop copy. Analysis frozen; every plot regenerates from the parquet tables with one command. Writeup drafted. |
+| Wed 2026-12-16 | Final presentation, repo and reproducible plots (date assumed unchanged). |

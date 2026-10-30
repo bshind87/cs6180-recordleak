@@ -12,6 +12,66 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-035 · 2026-10-30 · All compute ends by 2026-11-30; December is analysis and writeup only
+
+**Decision.**
+- **Training, evaluation and copies** are finished by 2026-11-30, which is also the copy-off date (D-033). No job runs in December.
+- **Deferred runs (R7, R8)** are decided on 2026-11-13, after the dedup filter analysis, and run in batch 2's spare `gpu` slots alongside R5 and R6. Anything that cannot be trained, evaluated and copied by 2026-11-27 is dropped.
+- **The 3 × {A, B} or 2 × {A, B} decision** uses the same deadline.
+- **The first-pass core analysis** moves to December.
+
+**Alternatives considered.** The previous schedule, with deferred runs and copy-out in December.
+
+**Reasoning.** The user set the end of November as the target. 2026-11-28 to 11-29 is left as buffer before the copy-off. The 2026-12-01 maintenance window then falls after all compute, so it no longer affects us, but a copy-off that slips past 11-30 would hit it.
+
+**Driven by.** User (2026-10-30).
+
+---
+
+## D-034 · 2026-10-30 · The training chain is driven by a login-node top-up script
+
+**Decision.**
+- **Jobs never submit jobs.** A top-up script run by hand on a login node submits every training segment, evaluation and copy job.
+- **State is read from markers on disk,** and dependencies are resolved against `squeue`/`sacct`.
+- **It respects the `gpu` cap** of 8 submitted and 4 running, and queues each run's chain as deep as its share of the cap allows.
+- **No self-submitting path is built,** not even as a fallback.
+
+**Alternatives considered.** Each job submitting its successor at start (needs `sbatch` on compute nodes, which is not confirmed and will not be asked about); pre-submitting whole chains (exceeds the cap).
+
+**Reasoning.**
+- `sbatch` on compute nodes is assumed unavailable.
+- Submitting is not compute, so running the script on a login node is allowed. It calls only `squeue`, `sacct` and `sbatch`.
+- Reading state from disk makes it safe to rerun and indifferent to job IDs that have left the queue.
+- **The cost is attention.** With four runs at the cap, the script must run at least once per segment (up to 8 hours) or a run idles. Idling loses time, never work.
+
+**Driven by.** User (2026-10-30): no Research Computing ticket.
+
+---
+
+## D-033 · 2026-10-30 · Durable storage is the CS6180 course allocation; copy-off to the laptop by checksum manifest
+
+Settles where D-030's durable storage lives.
+
+**Decision.**
+- **Durable storage** is `/courses/CS6180.202710/students/shinde.b`, the CS6180 course allocation: 1 TB per course, archived rather than purged, and setgid, so files inherit the `CS6180.202710-staff` group.
+  - `recordleak/` there (`RL_DURABLE`) holds exactly the copy-off set.
+  - The conda environment is built in `envs/recordleak` beside it, never in `/home/shinde.b/.conda`.
+- **Copy-off by 2026-11-30, to the user's laptop** (no Explorer or other university storage).
+  - **Copied:** final fp16 weights per run; all parquet outputs; the canary set with its manifest; placements and occurrences.
+  - **Left behind as regenerable:** intermediate evaluation checkpoints, resume checkpoints with optimizer state, and packed corpora.
+  - **Verified by checksum manifest, not file count.** A missing, extra or changed file fails.
+
+**Alternatives considered.** A `/projects` allocation (not requested); copying off in mid-December (superseded by D-035).
+
+**Reasoning.**
+- `/home` is about 50 GB and already holds an unrelated environment. (D-030 gave 75 GB, from a guide that appears stale.)
+- `/scratch` is about 10 TB and is purged each semester, not monthly as assumed in D-030. That is still too uncertain for anything needed after the runs.
+- Keeping the environment outside `RL_DURABLE` lets copy-off take the whole directory, and the manifest job refuses if a regenerable file has landed there.
+
+**Driven by.** User (2026-10-30), with storage facts confirmed by the user.
+
+---
+
 ## D-032 · 2026-10-30 · First names have 3 syllables; `name_long` is 4 and 4; plain onsets
 
 **Decision.**
