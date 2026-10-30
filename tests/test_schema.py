@@ -293,6 +293,12 @@ def test_core_runs_across_seeds_must_share_gpu_type():
     assert any("disagree on gpu_type" in p for p in validate_table("runs", t))
 
 
+def test_core_runs_must_share_torch_build():
+    t = table("runs", [run_row("R1", "R2", torch_version="2.5.1+cu121"), run_row("R2", "R1", torch_version="2.5.1+cu121"),
+                       run_row("R3", "R4", torch_version="2.5.1+cu124"), run_row("R4", "R3", torch_version="2.5.1+cu124")])
+    assert any("disagree on torch_version" in p for p in validate_table("runs", t))
+
+
 def test_unreciprocated_pair_is_flagged():
     t = table("runs", [run_row("R1", "R2"), run_row("R2", None)])
     assert any("not reciprocated" in p for p in validate_table("runs", t))

@@ -641,7 +641,8 @@ TABLES: dict[str, TableSpec] = {
         ("run_id", _s), ("paired_run_id", _s), ("seed", _i64), ("data_order_seed", _i64), ("corpus_id", _s),
         ("tokenizer_id", _s), ("canary_set_id", _s), ("n_layer", _i32), ("n_head", _i32), ("n_embd", _i32),
         ("block_size", _i32), ("n_params_total", _i64), ("n_params_nonembed", _i64), ("tokens_per_step", _i64),
-        ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("precision", _s),
+        ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("gpu_name", _s), ("precision", _s),
+        ("torch_version", _s), ("cuda_runtime", _s),
         ("lr_schedule", _s), ("warmup_frac", _f64), ("decay_start_frac", _f64),
         ("eval_ckpt_steps", pa.list_(_i64)), ("exposure_ckpt_steps", pa.list_(_i64)),
         ("phase_ckpt_steps", pa.list_(_i64)),
@@ -751,13 +752,15 @@ def _exposure_consistency(name: str, table: pa.Table) -> list[str]:
 
 # Paired runs must be identical in everything except which side they expose.
 _PAIR_MUST_MATCH = ("seed", "data_order_seed", "tokenizer_id", "canary_set_id", "n_layer", "n_head", "n_embd",
-                    "block_size", "tokens_per_step", "max_steps", "gpu_type", "precision", "lr_schedule",
+                    "block_size", "tokens_per_step", "max_steps", "gpu_type", "precision", "torch_version",
+                    "cuda_runtime", "lr_schedule",
                     "warmup_frac", "decay_start_frac", "eval_ckpt_steps", "exposure_ckpt_steps",
                     "phase_ckpt_steps", "code_commit", "nanogpt_commit")
 
 
 def _runs_consistency(table: pa.Table) -> list[str]:
-    """D-020, D-026: pairs reference each other and match; all paired (core) runs share GPU type and precision."""
+    """D-020, D-026: pairs reference each other and match; all paired (core) runs share GPU type, precision
+    and the torch/CUDA build. gpu_name (the device string actually seen) is recorded, not asserted."""
     rows = {r["run_id"]: r for r in table.to_pylist()}
     p: list[str] = []
     for rid, r in rows.items():
@@ -774,7 +777,7 @@ def _runs_consistency(table: pa.Table) -> list[str]:
             if r[col] != mate[col]:
                 p.append(f"runs: {rid} and {mate_id} differ on {col}")
     core = [r for r in rows.values() if r["paired_run_id"] is not None]
-    for col in ("gpu_type", "precision"):
+    for col in ("gpu_type", "precision", "torch_version", "cuda_runtime"):
         values = sorted({str(r[col]) for r in core})
         if len(values) > 1:
             p.append(f"runs: paired (core) runs disagree on {col}: {values}")

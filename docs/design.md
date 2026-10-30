@@ -267,9 +267,10 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 
 ### `runs.parquet`: one row per run
 
-`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, gpu_type, precision, lr_schedule, warmup_frac, decay_start_frac, eval_ckpt_steps, exposure_ckpt_steps, phase_ckpt_steps, code_commit, nanogpt_commit, status`
+`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, gpu_type, gpu_name, precision, torch_version, cuda_runtime, lr_schedule, warmup_frac, decay_start_frac, eval_ckpt_steps, exposure_ckpt_steps, phase_ckpt_steps, code_commit, nanogpt_commit, status`
 
 - Paired runs must reference each other and match on every column except `run_id`, `paired_run_id`, `corpus_id` and `status`.
+- All core runs share `gpu_type`, `precision`, `torch_version` and `cuda_runtime`. `gpu_name` is the device string actually seen (for example the A100's memory size); it is recorded, not asserted.
 
 - `paired_run_id` is the same-seed run on the other corpus; it is NULL for the unpaired dedup and tokenizer runs.
 - **The capacity covariate** (D-014, D-023) is bits stored about canaries, summed and reported alongside 3.6 × `n_params_total`. It is computed at analysis time from `bits.parquet` and is not a measure of total memorization.

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "recordleak"
 version = "0.0.1"
 description = "Format-dependent memorization of synthetic canary records in small language models trained from scratch"
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # tomllib
 dependencies = ["pyarrow>=14", "rapidfuzz>=3"]
 
 [project.optional-dependencies]
