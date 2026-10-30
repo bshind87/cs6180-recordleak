@@ -12,7 +12,7 @@ amount_digits = 6  # D-029: uniform over 100000-999999
 [entropy.primary]
 secret_n_digits = 6
 city_syllables = 3
-name_first_syllables = 2
+name_first_syllables = 3  # D-032: 2 syllables left too little accepted space
 name_last_syllables = 3
 
 # Entropy arm: each setting changes exactly one thing from primary (D-013).
@@ -23,7 +23,7 @@ secret_n_digits = 10
 city_syllables = 4
 
 [entropy.settings.name_long]
-name_first_syllables = 3
+name_first_syllables = 4  # D-032
 name_last_syllables = 4
 
 # Records per template in one corpus (design canaries + fillers). Small families get no fillers.

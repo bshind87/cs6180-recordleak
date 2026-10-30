@@ -12,6 +12,36 @@ Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
 
 ---
 
+## D-032 · 2026-10-30 · First names have 3 syllables; `name_long` is 4 and 4; plain onsets
+
+**Decision.**
+- **Primary:** first name 3 syllables (previously 2), surname 3, city 3.
+- **Entropy arm:** `name_long` is first name 4, surname 4 (previously 3 and 4). `city_long` stays 4.
+- **Inventory:** the plain onset inventory is kept. Cluster-only onsets are not adopted.
+- **To re-measure** once the SSA list is in: final accepted counts are reported then. A reversal would be a new entry.
+
+**Alternatives considered.** 2-syllable first names with cluster-only onsets; 2-syllable plain (the previous setting).
+
+**Reasoning.** The decision turns on the usable space: nominal space × measured filter acceptance. These are estimates from 2,000 draws per row on lists without SSA (`scripts/accepted_space.py`):
+
+| Variant | Accepted (est.) | 95% interval |
+|---|---|---|
+| 2 syllables, plain | 72,824 | 63k–82k |
+| 2 syllables, cluster-only | 168,542 | 156k–181k |
+| 3 syllables, plain | 75.9M | 71.2M–80.5M |
+| 3 syllables, cluster-only | 73.9M | 69.8M–77.9M |
+| 4 syllables, plain | 22.2B | 20.8B–23.6B |
+
+- The core set needs about 40k unique first names. Two syllables would use more than half of the plain space, before SSA lowers acceptance further.
+- Three syllables gives about 1,000 times the room. Cluster-only onsets add nothing there and produce heavier words.
+- The frequency arm draws its shared first names from the same primary setting, so it gains the same headroom.
+- With 3-syllable first names, `name_long` at 3 and 4 would vary only the surname. 4 and 4 varies the full name, which is the comparison the arm exists for.
+- **The cost:** longer first names in tokens. That matters only for name-field comparisons; the name is not the primary secret.
+
+**Driven by.** User (2026-10-30), from the counts. A premise of 4× fewer cluster-only words was checked and found void (36 onsets against 38).
+
+---
+
 ## D-031 · 2026-10-30 · Field positions stay balanced 1:1:1:1
 
 Closes O-12.

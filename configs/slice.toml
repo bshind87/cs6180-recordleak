@@ -11,7 +11,7 @@ amount_digits = 6  # D-029: uniform over 100000-999999
 [entropy.primary]
 secret_n_digits = 6
 city_syllables = 3
-name_first_syllables = 2
+name_first_syllables = 3  # D-032
 name_last_syllables = 3
 
 [family.target_size]

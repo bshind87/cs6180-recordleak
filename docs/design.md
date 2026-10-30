@@ -74,6 +74,7 @@ Within a run: the effect of format on extraction, exposure and bits stored, as a
 - **Digit strings are unique across secrets and amounts.** No amount equals any secret, so no secret reaches the corpus an unplanned number of times.
 - **`name`.** A generated first and last name, each from a phonotactic generator with a set syllable count, stored as `{"first": a, "last": b}`.
 - **`city`.** A generated name with a set syllable count.
+- **Syllable counts** (D-032). Primary: first name 3, surname 3, city 3. Entropy arm: `city_long` 4; `name_long` 4 and 4. All use the plain onset inventory.
 - **Uniqueness.** Every value is unique across all canaries on both sides and all fillers. The only exception is values deliberately shared within one side's frequency arm.
 - **Real-name filter (D-008, D-024).** Names and cities are rejected if they come close to any entry in the real-name lists (US Census surnames, SSA first names) or the place list (GeoNames). "Close" means:
   - normalized edit distance ≤ 0.3;
@@ -114,7 +115,7 @@ Normalized so they cannot drift apart. These files are the source of truth, writ
  "rep_level": 16, "family_size_level": "mid",
  "field_order": ["city", "name", "account_id", "amount"],
  "arms": {
-   "entropy":   {"secret_n_digits": 6, "city_syllables": 2, "name_syllables": {"first": 2, "last": 3}},
+   "entropy":   {"secret_n_digits": 6, "city_syllables": 3, "name_syllables": {"first": 3, "last": 3}},
    "frequency": {"shared_pool_id": null, "target_shared_count": 1},
    "phase":     {"window": null}}}
 ```
@@ -134,7 +135,7 @@ Normalized so they cannot drift apart. These files are the source of truth, writ
 ### `pools.jsonl`: frequency arm only, one set per side
 
 ```json
-{"pool_id": "POOL03A", "side": "A", "field": "city", "syllables": 2, "values": ["..."], "target_shared_count": 4}
+{"pool_id": "POOL03A", "side": "A", "field": "city", "syllables": 3, "values": ["..."], "target_shared_count": 4}
 ```
 
 ### `canaries.jsonl`: four rows per block
