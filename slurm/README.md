@@ -4,7 +4,11 @@ Submit everything from the repo root on a login node; nothing here computes on t
 
 ## First run
 
-1. Clone the repo into `/home/$USER` (code only; it is small).
+1. Copy the repo into `/home/shinde.b` through the transfer node (code only; it is small). The
+   repo has no remote, so from the laptop's repo root:
+   `rsync -av --exclude .venv --exclude data --exclude logs ./ shinde.b@xfer.discovery.neu.edu:cs6180-recordleak/`
+   `.git` is included, so jobs record the commit they ran. Re-run the same command after each
+   commit; it never deletes anything on the cluster.
 2. `slurm/site.env` is committed with the course paths (D-033). Create the two directories once:
    `mkdir -p /courses/CS6180.202710/students/shinde.b/{recordleak,envs}`.
    `common.sh` refuses `/home` and `/scratch` for both, and an environment inside `RL_DURABLE`.
@@ -12,8 +16,10 @@ Submit everything from the repo root on a login node; nothing here computes on t
 4. GPU check, once per A100 class (see the header of `env_check.sbatch`):
    `sbatch --constraint=a100@80g slurm/env_check.sbatch` and
    `sbatch --exclude=d1028,d1029 slurm/env_check.sbatch`.
-5. Copy `data/blocklists/` from a laptop to `$RL_DURABLE/blocklists/` through
-   `xfer.discovery.neu.edu`. `sources.json` must say `"complete": true`.
+5. Once the SSA file is in and `python -I scripts/fetch_blocklists.py` has been re-run locally, copy
+   the lists (not the raw downloads):
+   `rsync -av data/blocklists/{names.txt,places.txt,sources.json} shinde.b@xfer.discovery.neu.edu:/courses/CS6180.202710/students/shinde.b/recordleak/blocklists/`
+   `canaries.sbatch` refuses until `sources.json` says `"complete": true`.
 6. `sbatch slurm/canaries.sbatch configs/slice.toml`.
 7. `seff <jobid>` after each job; record it in the plan's progress log during R0.
 
