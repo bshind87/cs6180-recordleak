@@ -6,8 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "recordleak"
 version = "0.0.1"
 description = "Format-dependent memorization of synthetic canary records in small language models trained from scratch"
-requires-python = ">=3.11"  # tomllib
-dependencies = ["pyarrow>=14", "rapidfuzz>=3"]
+requires-python = ">=3.12"  # Explorer runs 3.12 (slurm/env_setup.sbatch); nothing tested on 3.11
+dependencies = ["numpy>=2", "pyarrow>=14", "rapidfuzz>=3"]  # numpy: torch's tensor interop, and the loader
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
