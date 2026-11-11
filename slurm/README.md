@@ -4,10 +4,14 @@ Submit everything from the repo root on a login node; nothing here computes on t
 
 ## First run
 
-1. The clone in `/home/shinde.b` tracks `origin/main`. After each push, on a login node:
-   `git pull --ff-only`. Jobs record the commit they ran (`git rev-parse HEAD` in the job header),
-   so pull before submitting, never while a job of the same kind is queued. `data/` is not in git;
-   the blocklists travel separately (step 5).
+1. Copy the repo into `/home/shinde.b` through the transfer node. The GitHub repo is private and
+   the cluster holds no GitHub credentials, by choice: deployment is one-way. From the laptop's
+   repo root:
+   `rsync -av --exclude .venv --exclude data --exclude logs ./ shinde.b@xfer.discovery.neu.edu:cs6180-recordleak/`
+   `.git` is included, so jobs record the commit they ran. Re-run the same command after each
+   commit; it never deletes anything on the cluster. Sync before submitting, not while jobs are
+   queued: a queued job runs whatever code is there when it starts. `data/` is excluded; the
+   blocklists travel separately (step 5).
 2. `slurm/site.env` is committed with the course paths (D-033). Create the two directories once:
    `mkdir -p /courses/CS6180.202710/students/shinde.b/{recordleak,envs}`.
    `common.sh` refuses `/home` and `/scratch` for both, and an environment inside `RL_DURABLE`.
