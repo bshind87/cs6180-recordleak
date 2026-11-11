@@ -222,8 +222,14 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 - **Vendored code.** nanoGPT is vendored at a pinned commit. Our changes are kept as separate commits and touch only data loading, checkpoint contents and the evaluation-checkpoint schedule (D-006).
 - **Learning-rate schedule** (D-025). Warmup–stable–decay: linear warmup over `warmup_frac`, constant until `decay_start_frac`, then decay to `min_lr`. Proposed: 0.02 and 0.80. The `middle` phase window plus its measurement interval must end before `decay_start_frac`.
 - **Precision and GPU** (D-026). `precision` (`bf16`, or `fp16` with a gradient scaler) and the GPU type are config values. A job refuses to start on a GPU that doesn't match. Every core run must match on both, which is checked on `runs.parquet`.
-  - **Pinned to the 80 GB A100** (D-036): every GPU job requests `--gres=gpu:a100:1 --constraint=a100@80g`. Measured by `env_check` on 2026-10-30: `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 (d1028); the 40 GB class (d1026) reports `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16. No run uses the 40 GB class.
+  - **Pinned to the 80 GB A100** (D-036): every GPU job requests `--gres=gpu:a100:1 --constraint=a100@80g`. Measured by `env_check` on 2026-10-30: `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 (d1028); the 40 GB class (d1026) reports `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16. No run uses the 40 GB class. Equal SM counts do not imply equal throughput: by NVIDIA's specification the two parts differ in memory bandwidth (not measured here). No throughput measured on one class is applied to the other.
   - **One device per job.** Every GPU job refuses to start unless `CUDA_VISIBLE_DEVICES` names exactly one device, and records the card's UUID in `jobs.parquet`. Slurm gives concurrent jobs different cards, so this holds whether or not a node fences off unallocated devices (under investigation: the d1026 `env_check` job listed two GPUs in `nvidia-smi`).
+- **Determinism check** (D-037). Run in R0, on the pinned class only, with `torch.use_deterministic_algorithms(True)` and `CUBLAS_WORKSPACE_CONFIG=:4096:8`. An operation with no deterministic implementation then raises an error instead of passing silently. Three slice runs at one seed:
+  - **two uninterrupted runs.** Equal results show that the pipeline is deterministic;
+  - **one run killed mid-way and resumed** from its resume checkpoint. Equal results show that resume restores model, optimizer, loader and RNG state.
+
+  Compared bit for bit: the per-step training loss, and the SHA-256 of the final model and optimizer state. If the two uninterrupted runs differ, the first differing step is reported and the resume comparison is not interpreted. Comparing across GPU classes was rejected: different kernels on different card models make a mismatch uninterpretable.
+  - **Deterministic mode in the core runs.** It is recorded per run (`runs.deterministic`) and must match across core runs. Its throughput cost is measured at core model size, with it on and off (plan.md). Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-11-27. Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. If it stays on, the check covers the real configuration. If not, this section says so with the measured cost.
 - **Loader.** Reads windows in a fixed order. A seed sets initialization and the order of windows *within* each spacing segment (D-019). The loader resumes from the step index.
 - **`occurrences.parquet`.** Written by the loader as windows are consumed: `run_id, item_id, occurrence_idx, step, window_idx`. Rows are committed in chunks together with each resume checkpoint (below).
 - **`seen_reps`.** The count of an item's rows in `occurrences` up to a given step. **All analysis uses this, never the planned count.** Every occurrence has full context by construction (D-017), so no partial-context count is kept.
@@ -292,10 +298,10 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 
 ### `runs.parquet`: one row per run
 
-`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, gpu_type, gpu_name, gpu_memory_mib, slurm_constraint, precision, torch_version, cuda_runtime, lr_schedule, warmup_frac, decay_start_frac, eval_ckpt_steps, exposure_ckpt_steps, phase_ckpt_steps, code_commit, nanogpt_commit, status`
+`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, gpu_type, gpu_name, gpu_memory_mib, slurm_constraint, precision, deterministic, torch_version, cuda_runtime, lr_schedule, warmup_frac, decay_start_frac, eval_ckpt_steps, exposure_ckpt_steps, phase_ckpt_steps, code_commit, nanogpt_commit, status`
 
 - Paired runs must reference each other and match on every column except `run_id`, `paired_run_id`, `corpus_id` and `status`.
-- All core runs share `gpu_type`, `gpu_memory_mib` (as reported by the device), `slurm_constraint`, `precision`, `torch_version` and `cuda_runtime`. `gpu_name` is the device string actually seen; it is recorded, not asserted.
+- All core runs share `gpu_type`, `gpu_memory_mib` (as reported by the device), `slurm_constraint`, `precision`, `deterministic`, `torch_version` and `cuda_runtime`. `gpu_name` is the device string actually seen; it is recorded, not asserted.
 
 ### `jobs.parquet`: one row per Slurm job of a run
 
@@ -368,7 +374,7 @@ These live in `tests/`. A failure in any of them blocks generation, training or 
 6. In each corpus, no field value of an unexposed-side canary appears anywhere in that corpus's packed text (either split).
 7. Every pair has exactly one block per side, with all designed factors equal. Every block has exactly one canary per format. Every block belongs to exactly one arm.
 8. A dry run of the loader (no model) through the whole stream gives `seen_reps` equal to the planned count for every item. **This runs at every corpus build.**
-9. A loader resumed from a mid-stream checkpoint produces exactly the same occurrence sequence as an uninterrupted run. This includes a process killed between a log write and the next checkpoint: rows past the checkpoint are discarded and no occurrence is counted twice.
+9. A loader resumed from a mid-stream checkpoint produces exactly the same occurrence sequence as an uninterrupted run. This includes a process killed between a log write and the next checkpoint: rows past the checkpoint are discarded and no occurrence is counted twice. On the GPU, the R0 determinism check extends this from data order to model and optimizer state: a resumed run's per-step losses and final state are bit-identical to an uninterrupted run's (D-037).
 10. Corpora A and B are token-identical outside the record tokens of each slot, and their placement plans are identical.
 11. `runs.parquet` passes the pairing checks: paired runs reference each other and match, and all core runs share GPU type and precision.
 
@@ -397,6 +403,7 @@ These are properties of the design, stated here so they are not first discovered
 - **L-17. The two tokenizers differ in more than digits.** At a fixed vocabulary size the non-digit vocabularies also differ, so the Unknown 4 comparison changes digit handling mainly, not exclusively (D-015).
 - **L-18. The `late` phase window overlaps learning-rate decay.** Its canaries carry a learning-rate confound that `early` and `middle` do not, so `late` is descriptive only (D-025).
 - **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2).
+- **L-20. Pretraining only.** Every model is trained from scratch, so no claim is made about memorization during fine-tuning of a pretrained model. That is a separate regime with its own priors (proposal §4).
 
 ---
 
@@ -436,5 +443,5 @@ Checked against proposal revision 3. The rev 1 and rev 2 list is in this file's 
 | §5, §8, appendix: twins "never inserted" | Each side's blocks are inserted in the other corpus; "unexposed" is relative to a corpus (D-020) |
 | §5: repetition ladder 1 to 128 | Plus insurance levels 256 and 512 (D-021) |
 | §7: "scored exhaustively at six digits"; onset at "fixed log-spaced intervals" | Pruned exact exposure at 4 checkpoints, sampled elsewhere; log-spaced then linear checkpoints (D-022) |
-| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-19; L-11 retired (§8) |
+| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-20; L-11 retired (§8) |
 | No phase arm; no learning-rate schedule stated | Phase arm and warmup–stable–decay schedule (D-025) |

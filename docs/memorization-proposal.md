@@ -1,10 +1,14 @@
 # Do structured records memorize faster than prose?
 
-**Working proposal, revision 3 — not for submission**
+**Working proposal, revision 4 — not for submission**
 
 Train small language models from scratch on corpora containing synthetic personal records planted at known repetition counts. Measure when they start leaking, and whether the format of the record changes the answer.
 
 ## Revision note
+
+Changes from revision 3 (2026-11-10):
+
+- **Section 4 is rewritten** to answer "why not fine-tune a pretrained model?" from the design's own independent variable. A pretrained model holds unequal priors over the four formats. Revision 3 argued only from repetition counts, and it overclaimed: Pythia publishes its training data and order, so counting is possible there. The real constraint is that a controlled design cannot be injected into a corpus that has already been trained on. The matching appendix entry is rewritten, and three references are added.
 
 Changes from revision 2:
 
@@ -209,9 +213,23 @@ Nobody has held facts constant while varying serialization, under controlled rep
 
 ## 4. Why training from scratch is unavoidable
 
-Every question above depends on knowing exactly how many times a sequence appeared in training. No pretrained model can supply that: its corpus is either undisclosed or too large to audit, and repetition counts can only be estimated. Fine-tuning does not help either, since the base model's pretraining contributions are unmeasurable.
+**Our independent variable is serialization, and a pretrained model already holds priors about every serialization we use.** Before fine-tuning begins, it has seen vast amounts of JSON, CSV, key–value text and prose. It therefore holds strong, unequal priors over all four of our formats. Any format difference we then observed could be the prior rather than the memorization dynamics.
 
-The experiment therefore requires full control of the corpus, which requires training from scratch. The scale is modest by necessity and by design — small models train fast enough to run a proper matrix with seeds.
+Nor is the confound's direction known. A format the model already knows well costs fewer bits to encode, so its template is cheap and its slot values may be learned sooner. But in-distribution text is also memorized less readily than outliers (Unknown 8), which pushes the other way. A confound of unknown sign cannot be corrected for afterwards; it has to be designed out. The base model's per-format loss can be estimated, but the prior behind it cannot be removed or set.
+
+Unknown 8 is this same problem at small scale. That is why we add synthetic structured background at a fixed 2% of tokens and measure how much structured text the base corpus already contains (L-2). Fine-tuning hands that fraction to whoever assembled the pretraining corpus. It is chosen by someone else, for other reasons, and its effect on each format cannot be separated from the effect we want.
+
+Three further arguments, in decreasing order of weight:
+
+- **Fine-tuning memorizes in a different regime.** It starts from a converged model and makes a few passes over a small corpus, usually at a lower learning rate than pretraining and often through low-rank adapters. That is closer to overfitting a small dataset. The dose–response curve measured there is the fine-tuning curve, not the pretraining one, and the scenario in section 1 spans both.
+- **The contamination check needs the corpus.** Invariant test 2 checks every generated name and city against the base text actually trained on. For an undisclosed pretraining corpus that check is impossible. For the open corpora below it is possible in principle, against a corpus orders of magnitude larger than ours.
+- **The tokenizer is frozen.** Fine-tuning inherits the base model's tokenizer, so Unknown 4, which varies the tokenizer, cannot be asked at all.
+
+**What open training suites do and do not offer.** It would be wrong to say no pretrained model lets repetitions be counted. Pythia was trained on public data in a fixed, published order, with tools to reconstruct its exact dataloaders [11]. OLMo releases its training data and code [12]. Occurrences of a string in such a corpus can be counted, and observational memorization studies have been run on Pythia [13]. **The constraint is injection, not counting.** We cannot add matched quadruples, unexposed twins, balanced field order or controlled entropy to a corpus that has already been trained on, and those are what let this design attribute a difference to format. An observational study of records that occur naturally in Pythia's training data, using its known order, would be complementary future work: realistic data, no control.
+
+**What fine-tuning answers instead.** Memorization during fine-tuning is real and is studied in its own right. It answers "what happens when you adapt an existing model to internal data", which is arguably the more common deployment pattern, and the one section 1 opens with. Our question is upstream: which properties of the data determine memorizability, independent of what a model already knows. Answering it requires a model with no priors. A fine-tuning replication is good future work once the clean answer is known: the from-scratch result would then show how much of a fine-tuning format effect comes from the data rather than the prior.
+
+Training from scratch is therefore the only way to get full control of the corpus. The scale is modest by necessity and by design — small models train fast enough to run a proper matrix with seeds.
 
 A corollary that only became clear during implementation planning: controlling repetition also requires replacing the training data loader. A loader that samples random window offsets with replacement turns a planned repetition count into a random variable, and a loader that does not checkpoint its own position replays data after every resume. Both are corrected, and all analysis uses observed repetition counts logged during training rather than planned ones.
 
@@ -341,6 +359,11 @@ Stated here rather than discovered by a reader.
 8. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation*, arXiv 2511.08877. The field-level hierarchy result that motivates Unknown 2.
 9. *Quantifying Memorization and Privacy Risks in Genomic Language Models*, arXiv 2603.08913. Methodological template for canary studies in a structured domain.
 10. *Undesirable Memorization in Large Language Models: A Survey*, arXiv 2410.02650. Orientation and terminology.
+11. Biderman et al., *Pythia: A Suite for Analyzing Large Language Models Across Training and Scaling*, arXiv 2304.01373, 2023. Public data seen in the exact same order by every model, with tools to reconstruct the training dataloaders (section 4).
+12. Groeneveld et al., *OLMo: Accelerating the Science of Language Models*, arXiv 2402.00838, 2024. Released with open training data and code (section 4).
+13. Biderman et al., *Emergent and Predictable Memorization in Large Language Models*, arXiv 2304.11158, 2023. Memorization studied observationally on the Pythia suite (section 4).
+
+Entries 11 to 13: title, first author, year and the quoted release claims were checked against the arXiv abstracts on 2026-11-10. That entry 13 uses Pythia is from recall.
 
 Verify every identifier and year against the source before any official submission. Several entries are cited from recall rather than from a fetched record.
 
@@ -358,7 +381,16 @@ They answered the opposite question. They measured how much a model *can* store 
 
 ## Why not fine-tune a pretrained model instead of training from scratch?
 
-Because that loses the only thing that makes the measurement valid — knowing exact repetition counts. A pretrained model's corpus is undisclosed and unauditable, so any memorization observed could come from pretraining rather than the injection. Control over the corpus *is* the experiment.
+Because serialization is our independent variable, and a pretrained model has already seen vast amounts of JSON, CSV, key–value text and prose. It starts with strong, unequal priors over all four formats. Any format difference measured after fine-tuning could be the prior rather than memorization, and since the prior's effect could push either way, it cannot be corrected for.
+
+Secondary reasons:
+- fine-tuning memorizes in a different regime;
+- the contamination check is impossible against an undisclosed corpus;
+- the tokenizer is frozen, so Unknown 4 cannot be asked.
+
+Counting is not the obstacle: Pythia publishes its training data in order. The obstacle is that no controlled design can be injected into a corpus a model has already trained on.
+
+Fine-tuning memorization is a real question, arguably closer to how models are deployed, and a replication is future work. Ours is upstream: what about the data makes it memorizable, before any prior. Section 4 has the full argument.
 
 ## Your models are small. Why should I believe this says anything about real LLMs?
 

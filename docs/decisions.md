@@ -4,11 +4,33 @@ Append-only, newest first. Never change what a past entry decided. If a decision
 
 "Review" refers to the design review of 2026-10-29. Each entry restates the review point it cites, so the entry makes sense on its own.
 
-Plain section references (§) are to the current [proposal](memorization-proposal.md), revision 3, re-checked on 2026-10-29. Where an entry cites text that a later revision removed, the reference names its revision:
+Plain section references (§) are to the current [proposal](memorization-proposal.md), revision 4. They were checked against revision 3 on 2026-10-29. Revision 4 (2026-11-10) rewrote only §4, its appendix entry and the reading list, without renumbering. Where an entry cites text that a later revision removed, the reference names its revision:
 - "rev 1" is the 2026-09-29 draft (commit `afb84a3`).
 - "rev 2" is commit `7dd163c`.
+- "rev 3" is commit `6949020`.
 
-Revision 3 has 14 sections: limitations are §13 and the reading list is §14.
+Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is §14.
+
+---
+
+## D-037 · 2026-11-10 · R0 determinism check: same class, deterministic mode, compared bit for bit
+
+**Decision.**
+- **In R0, on the pinned 80 GB class,** with `torch.use_deterministic_algorithms(True)`, three slice runs at one seed:
+  - two uninterrupted runs;
+  - one run killed mid-way and resumed from its resume checkpoint.
+- **What is compared, bit for bit:** per-step training loss, and the SHA-256 of the final model and optimizer state.
+- **Scope.** This extends invariant test 9 from data order to model and optimizer state, which is the guarantee the chained-job design (D-027, D-034) depends on.
+- **Deterministic mode in the core runs.** Its throughput cost is measured at core model size: two short segments on `gpu-short`, one with it on and one with it off. R0's slice model is about 5M parameters against 46M, too large a gap to extrapolate across. Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-11-27. Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. If it stays on, the check covers the real configuration. If not, design.md says so with the measured cost. The measured cost and both batches' projected finish dates are logged in plan.md either way. `runs.deterministic` records the setting, and it must match across core runs.
+
+**Alternatives considered.** The earlier plan: compare the same steps on the 40 GB and 80 GB classes. Also a same-class check without deterministic mode, compared under a tolerance.
+
+**Reasoning.**
+- **Across classes, a mismatch is uninterpretable.** The math libraries can choose different kernels on different card models, so a difference would be noise, not evidence of a bug. With the pin (D-036), no run uses the 40 GB class anyway.
+- **Without deterministic mode, even one card does not give bit-identical results,** because some CUDA backward operations vary from run to run. A tolerance would then catch only gross failures.
+- **A rejected inference, recorded so it is not reused.** Both classes report 108 SMs, but that does not make their throughput equal: by NVIDIA's specification they differ in memory bandwidth. Nothing measured on one class stands in for the other.
+
+**Driven by.** User (2026-11-10), adopting the assistant's proposal and correcting the user's earlier note.
 
 ---
 
@@ -597,7 +619,7 @@ D-008 records the choice of unique values; this entry records the principle behi
 
 **Reasoning.** Stock `get_batch` picks random window offsets with replacement, so the number of times a canary is actually seen is random. A canary planted once may be seen zero times in a run shorter than one epoch, which is exactly where the threshold lives. Random windows also cut canaries apart. The RNG is seeded once at startup and its state is not saved in checkpoints, so every resume replays the batch sequence from the start. Together these mean the repetition count was never controlled. Two invariant tests guard the fix: a dry run reproduces `planned_reps` exactly, run at every corpus build; and a resumed run reproduces the uninterrupted occurrence sequence (see [design.md](design.md)).
 
-**Driven by.** Review point 1. §4 (exact repetition counts are the premise); §9 and the 8-hour Slurm limit.
+**Driven by.** Review point 1. Rev 3 §4 (exact repetition counts are the premise); §9 and the 8-hour Slurm limit.
 
 ---
 
