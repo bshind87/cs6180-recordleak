@@ -633,6 +633,10 @@ TABLES: dict[str, TableSpec] = {
     "occurrences": TableSpec(_schema(
         ("run_id", _s), ("item_id", _s), ("occurrence_idx", _i32), ("step", _i64), ("window_idx", _i64),
     ), ("run_id", "item_id", "occurrence_idx")),
+    # Per-step training loss, the exact value the determinism check compares bit for bit (D-037).
+    "train_loss": TableSpec(_schema(
+        ("run_id", _s), ("step", _i64), ("loss", _f64), ("lr", _f64),
+    ), ("run_id", "step")),
     "dedup_decisions": TableSpec(_schema(
         ("corpus_id", _s), ("method", _s), ("threshold", _f64), ("item_id", _s), ("item_kind", _s),
         ("removed", _b),
@@ -644,7 +648,7 @@ TABLES: dict[str, TableSpec] = {
         ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("gpu_name", _s), ("gpu_memory_mib", _i64),
         ("slurm_constraint", _s), ("precision", _s), ("deterministic", _b),
         ("torch_version", _s), ("cuda_runtime", _s),
-        ("lr_schedule", _s), ("warmup_frac", _f64), ("decay_start_frac", _f64),
+        ("lr_schedule", _s), ("lr_decay_shape", _s), ("warmup_frac", _f64), ("decay_start_frac", _f64),
         ("eval_ckpt_steps", pa.list_(_i64)), ("exposure_ckpt_steps", pa.list_(_i64)),
         ("phase_ckpt_steps", pa.list_(_i64)),
         ("code_commit", _s), ("nanogpt_commit", _s), ("status", _s),
@@ -694,7 +698,7 @@ TABLES: dict[str, TableSpec] = {
 
 _ENUMS: dict[str, dict[str, tuple[str, ...]]] = {
     "corpora": {"exposed_side": SIDES},
-    "runs": {"precision": PRECISIONS, "lr_schedule": ("wsd",)},
+    "runs": {"precision": PRECISIONS, "lr_schedule": ("wsd",), "lr_decay_shape": ("linear",)},
     "placements": {"item_kind": ("canary", "filler")},
     "jobs": {"job_kind": ("train", "eval", "copy")},
     "dedup_decisions": {"item_kind": ("canary_copy", "sibling", "base_doc")},
@@ -795,7 +799,7 @@ def _jobs_consistency(table: pa.Table) -> list[str]:
 _PAIR_MUST_MATCH = ("seed", "data_order_seed", "tokenizer_id", "canary_set_id", "n_layer", "n_head", "n_embd",
                     "block_size", "tokens_per_step", "max_steps", "gpu_type", "gpu_memory_mib", "slurm_constraint",
                     "precision", "deterministic", "torch_version",
-                    "cuda_runtime", "lr_schedule",
+                    "cuda_runtime", "lr_schedule", "lr_decay_shape",
                     "warmup_frac", "decay_start_frac", "eval_ckpt_steps", "exposure_ckpt_steps",
                     "phase_ckpt_steps", "code_commit", "nanogpt_commit")
 

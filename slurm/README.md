@@ -47,7 +47,12 @@ stage from the markers in design.md §5 and never submits past the `gpu` cap.
 Every GPU script requests `--gres=gpu:a100:1` with `--constraint=a100@80g` and calls
 `require_single_gpu`; `tests/test_slurm.py` enforces both, so a new script cannot leave them out.
 
+## Tests on the cluster
+
+`sbatch slurm/tests.sbatch` after every rsync. The pinned window-order test and the
+kill-and-resume test prove something about Explorer only if they pass there too. Every training job
+also checks the pinned order before reading a window.
+
 ## Not yet written
 
-`train.sbatch`, `eval.sbatch`, benchmark and pilot jobs. They wait for the training and
-evaluation entry points.
+`eval.sbatch`, benchmark and pilot jobs. They wait for the evaluation entry points.

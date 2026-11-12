@@ -43,6 +43,20 @@ def shuffle_boundaries(n_windows: int, spans: Iterable[tuple[int, int, int]]) ->
     return sorted(c for c in cuts if c < n_windows)
 
 
+# A known answer for the order (2026-11-12, numpy 2.5.4). The tests check it, and so does every
+# training job before it reads a window, so an environment whose numpy changed PCG64's raw stream
+# is refused rather than trained on.
+PINNED_ORDER = ((10, (0, 5), 7), (3, 4, 0, 2, 1, 6, 9, 8, 7, 5))
+
+
+def check_pinned_order() -> None:
+    (n, boundaries, seed), expected = PINNED_ORDER
+    got = tuple(window_order(n, boundaries, seed).tolist())
+    if got != expected:
+        raise RuntimeError(f"window order changed in this environment (numpy {np.__version__}): "
+                           f"{got} != {expected}; A/B pairs and resumes would not read the same windows")
+
+
 def window_order(n_windows: int, boundaries: Iterable[int], seed: int) -> np.ndarray:
     """Every window index once, permuted within each interval between consecutive boundaries.
 

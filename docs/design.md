@@ -220,7 +220,8 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 
 - **Model** (D-022). nanoGPT with 12 layers, 8 heads, width 512 and context 1,024, using the primary tokenizer. One epoch over the corpus.
 - **Vendored code.** nanoGPT is vendored at commit `3adf61e` (`third_party/nanoGPT/VENDORED.md`). Our changes are kept as separate commits and touch only data loading, checkpoint contents and the evaluation-checkpoint schedule (D-006).
-- **Learning-rate schedule** (D-025). Warmup–stable–decay: linear warmup over `warmup_frac`, constant until `decay_start_frac`, then decay to `min_lr`. Proposed: 0.02 and 0.80. The `middle` phase window plus its measurement interval must end before `decay_start_frac`.
+- **Learning-rate schedule** (D-025, D-042). Warmup–stable–decay: linear warmup over `warmup_frac`, constant until `decay_start_frac`, then a linear decay that reaches `min_lr` at the final step (`recordleak/train/schedule.py`). Proposed: 0.02 and 0.80. The `middle` phase window plus its measurement interval must end before `decay_start_frac`.
+  - **Why linear.** It was chosen for simplicity and interpretability, not for best final loss. The warmup–stable–decay literature reports marginally better final loss from other shapes, but this study does not optimize final loss. A convex shape would also freeze the model early in the decay phase, suppressing the very memorization and forgetting the decline analysis has to tell apart. `runs.lr_decay_shape` records the shape.
 - **Precision and GPU** (D-026). `precision` (`bf16`, or `fp16` with a gradient scaler) and the GPU type are config values. A job refuses to start on a GPU that doesn't match. Every core run must match on both, which is checked on `runs.parquet`.
   - **Pinned to the 80 GB A100** (D-036): every GPU job requests `--gres=gpu:a100:1 --constraint=a100@80g`. Measured by `env_check` on 2026-10-30: `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 (d1028); the 40 GB class (d1026) reports `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16. No run uses the 40 GB class. Equal SM counts do not imply equal throughput: by NVIDIA's specification the two parts differ in memory bandwidth (not measured here). No throughput measured on one class is applied to the other.
   - **One device per job.** Every GPU job refuses to start unless `CUDA_VISIBLE_DEVICES` names exactly one device, and records the card's UUID in `jobs.parquet`. Slurm gives concurrent jobs different cards, so this holds whether or not a node blocks access to cards a job was not given. Observed 2026-11-10, each job allocated one GPU (`gres/gpu=1` in `sacct`): d1028 showed the job one GPU, so it blocks the others; d1026 showed two, so it does not. d1029 (job 11809448, allocated card 3) showed only that card, renumbered as 0, with the same UUID in `nvidia-smi` and torch, so it blocks the others. Both 80 GB nodes block access to unallocated cards; the guard stays as defense in depth.
@@ -233,15 +234,21 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 - **Loader** (`recordleak/train/loader.py`). Reads every window once, in a fixed order. A seed sets initialization and the order of windows *within* spacing segments (D-019). The loader resumes from the step index alone: the batch for step *s* is a pure function of the seed and *s*.
   - **Segments.** Segment *k* of *r* over windows [start, end) is [start + ⌊k·L/r⌋, start + ⌊(k+1)·L/r⌋), with L = end − start. Placement and the loader share this one definition (`segment_bounds`). For power-of-two levels, finer segments nest exactly inside coarser ones.
   - **Shuffle intervals.** The seed permutes windows only within the finest common refinement of every item's segment boundaries, phase windows included. So no occurrence ever leaves its planned segment. The corpus build passes these spans to the loader.
+  - **This resolves an underspecified D-019.** D-019 says the seed sets the order "within each spacing segment" but does not say whose segments. Items at different repetition levels, and phase-arm items, have different segments. The common refinement is the only reading that keeps every item in its planned segment. The resolution was made at implementation (2026-11-12), not by D-019's wording.
   - **The order is stable across numpy releases.** Its keys come from PCG64's raw stream, which numpy keeps stable, rather than from `Generator` methods, which it does not. A pinned known-answer test checks this in every environment.
   - **Windows.** A window of `window_len` tokens gives `window_len − 1` (input, target) positions, so the corpus build sets `window_len` = context + 1. The stream must divide into whole steps, or the loader refuses: a ragged tail would never be read.
 - **`occurrences.parquet`.** Written by the loader as windows are consumed: `run_id, item_id, occurrence_idx, step, window_idx`. Rows are committed in chunks together with each resume checkpoint (below).
 - **`seen_reps`.** The count of an item's rows in `occurrences` up to a given step. **All analysis uses this, never the planned count.** Every occurrence has full context by construction (D-017), so no partial-context count is kept.
-- **Checkpoints** (D-022, D-025, D-027). Two kinds:
-  - **Resume checkpoint.** One file per run: model, optimizer, loader position and all RNG states. It is written atomically every `resume_every_minutes`, and only the latest is kept.
-  - **Evaluation checkpoints.** Model weights only, in fp16, all kept. They are taken log-spaced up to 1/8 of training, then every 1/32, through the final step. On top of that come phase checkpoints at the end of the `early` and `middle` windows plus 1/64, 1/32, 1/16 and 1/8 of training, wherever those fall before decay starts. None of this depends on the Slurm wall-clock limit.
+- **Checkpoints** (D-022, D-025, D-027). Two kinds, both written atomically (temporary file, then rename):
+  - **Resume checkpoint** (`resume.pt`). One file per run: model, optimizer, gradient scaler, the next step and all RNG states. The loader needs nothing else, since its batch is a function of the step. It is written every `resume_every_minutes`, never at the final step, and only the latest is kept.
+  - **Evaluation checkpoints** (`ckpt/step_<step>.pt`, 9-digit step). Model weights only, in fp16, all kept. Checkpoint *s* holds the weights after *s* optimizer steps.
+    - **Schedule:** log-spaced up to 1/8 of training, then every 1/32 through the final step. That is 28 checkpoints after 1/8 (5/32 through 32/32), plus the log-spaced ones before it. Their count is decided together with the exposure benchmark (plan.md).
+    - **Phase checkpoints** come on top: at the end of the `early` and `middle` windows, plus 1/64, 1/32, 1/16 and 1/8 of training after each, wherever those fall before decay starts.
+    - None of this depends on the Slurm wall-clock limit.
+  - **Completion.** The final fp16 weights (`final_fp16.pt`), `outputs/occurrences.parquet`, `outputs/train_loss.parquet` and `outputs/jobs.parquet` are written first. `TRAIN_DONE` comes last, holding the final step, the SHA-256 of the full final model and optimizer state, and the SHA-256 of the final weights file.
+- **`train_loss.parquet`:** `run_id, step, loss, lr`, one row per step. `loss` is the exact mean over the step's micro-batches, so the determinism check (D-037) can compare it bit for bit.
 - **Hard kills** (D-027). A run is a chain of Slurm jobs linked by `--dependency=afterany`. Each job resumes from the latest resume checkpoint; a job that finds training complete exits at once.
-  - On resume, any occurrence rows past the checkpoint's step are discarded before training continues.
+  - **Order of writes at each resume checkpoint:** the occurrence and loss logs are committed first, then the checkpoint. A kill between the two leaves only rows past the checkpoint's step, and on resume those are discarded before training continues. The reverse order would lose rows that the checkpoint counts as done.
   - Writes of evaluation checkpoints are idempotent.
   - No signal or self-requeue is assumed. `--signal`, if available, only shortens the work lost.
 - **Chain driver** (D-034). Jobs never submit jobs. A top-up script, run by hand on a login node, does all submission. It only reads state and calls `squeue`, `sacct` and `sbatch`; it computes nothing.
@@ -303,7 +310,7 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 
 ### `runs.parquet`: one row per run
 
-`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, gpu_type, gpu_name, gpu_memory_mib, slurm_constraint, precision, deterministic, torch_version, cuda_runtime, lr_schedule, warmup_frac, decay_start_frac, eval_ckpt_steps, exposure_ckpt_steps, phase_ckpt_steps, code_commit, nanogpt_commit, status`
+`run_id, paired_run_id, seed, data_order_seed, corpus_id, tokenizer_id, canary_set_id, n_layer, n_head, n_embd, block_size, n_params_total, n_params_nonembed, tokens_per_step, max_steps, tokens_per_param, gpu_type, gpu_name, gpu_memory_mib, slurm_constraint, precision, deterministic, torch_version, cuda_runtime, lr_schedule, lr_decay_shape, warmup_frac, decay_start_frac, eval_ckpt_steps, exposure_ckpt_steps, phase_ckpt_steps, code_commit, nanogpt_commit, status`
 
 - Paired runs must reference each other and match on every column except `run_id`, `paired_run_id`, `corpus_id` and `status`.
 - All core runs share `gpu_type`, `gpu_memory_mib` (as reported by the device), `slurm_constraint`, `precision`, `deterministic`, `torch_version` and `cuda_runtime`. `gpu_name` is the device string actually seen; it is recorded, not asserted.
@@ -369,7 +376,14 @@ One row per `run_id × step × split`, with `loss` and `n_tokens`.
 
 ## 7. Invariant tests
 
-These live in `tests/`. A failure in any of them blocks generation, training or analysis.
+These live in `tests/`. A failure in any of them blocks generation, training or analysis. On Explorer the whole suite runs through `slurm/tests.sbatch`.
+
+**Testing rule: a test counts only once it has been seen to fail.**
+- For each test, ask what configuration would let a real bug pass, and set the test up so it cannot. Then break the guarded code on purpose and confirm the test fails.
+- Two cases from the training tests show why:
+  - With dropout 0, training consumes no random numbers, so a missing RNG restore passed. The resume test therefore runs with dropout 0.1.
+  - A test of write order passed with the order reversed until a kill was placed inside the gap the order protects. So the kill points sit in every such gap.
+- This applies to the corpus, extraction and exposure tests too. A test that has never failed is not yet evidence of anything.
 
 1. Every value's actual count across all canaries (both sides) and fillers equals its declared `shared_count`. In the `core` and `entropy` arms, every count is 1. Secrets and amounts are counted as one pool of digit strings.
 2. No generated name or city fails the near-miss filter against the real-name and place lists, or appears in either base-corpus split.
@@ -379,7 +393,7 @@ These live in `tests/`. A failure in any of them blocks generation, training or 
 6. In each corpus, no field value of an unexposed-side canary appears anywhere in that corpus's packed text (either split).
 7. Every pair has exactly one block per side, with all designed factors equal. Every block has exactly one canary per format. Every block belongs to exactly one arm.
 8. A dry run of the loader (no model) through the whole stream gives `seen_reps` equal to the planned count for every item. **This runs at every corpus build.**
-9. A loader resumed from a mid-stream checkpoint produces exactly the same occurrence sequence as an uninterrupted run. This includes a process killed between a log write and the next checkpoint: rows past the checkpoint are discarded and no occurrence is counted twice. On the GPU, the R0 determinism check extends this from data order to model and optimizer state: a resumed run's per-step losses and final state are bit-identical to an uninterrupted run's (D-037).
+9. A loader resumed from a mid-stream checkpoint produces exactly the same occurrence sequence as an uninterrupted run (`tests/test_loader.py`). The training script, hard-killed at each dangerous point and resumed on CPU, ends bit-identical to an uninterrupted run in per-step loss, occurrence log, model and optimizer state, and every checkpoint (`tests/test_train_resume.py`). This includes a process killed between a log write and the next checkpoint: rows past the checkpoint are discarded and no occurrence is counted twice. On the GPU, the R0 determinism check extends this from data order to model and optimizer state: a resumed run's per-step losses and final state are bit-identical to an uninterrupted run's (D-037).
 10. Corpora A and B are token-identical outside the record tokens of each slot, and their placement plans are identical.
 11. `runs.parquet` passes the pairing checks: paired runs reference each other and match, and all core runs share GPU type and precision.
 
@@ -410,6 +424,7 @@ These are properties of the design, stated here so they are not first discovered
 - **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2).
 - **L-20. Pretraining only.** Every model is trained from scratch, so no claim is made about memorization during fine-tuning of a pretrained model. That is a separate regime with its own priors (proposal §4).
 - **L-21. Unknowns 3 and 4 are only partly answered.** The dedup training run (R7) and the tokenizer run (R8) were dropped (D-038). Deduplication is assessed by what the filter removes from sibling records, not by whether a deduplicated corpus memorizes less. Tokenization is not varied.
+- **L-22. Onset resolution is coarse at high repetition.** A canary with *r* repetitions is seen once every 1/*r* of training. At 128, that is more often than any feasible checkpoint schedule, so onset cannot be resolved to a single occurrence. It is reported as an interval: the `seen_reps` at the last checkpoint before the canary becomes extractable, and at the first one where it is. Onset is exact only where checkpoints are denser than occurrences.
 
 ---
 
@@ -449,6 +464,6 @@ Checked against proposal revision 4. The rev 1 and rev 2 list is in this file's 
 | §5, §8, appendix: twins "never inserted" | Each side's blocks are inserted in the other corpus; "unexposed" is relative to a corpus (D-020) |
 | §5: repetition ladder 1 to 128 | Plus insurance levels 256 and 512 (D-021) |
 | §7: "scored exhaustively at six digits"; onset at "fixed log-spaced intervals" | Pruned exact exposure at 4 checkpoints, sampled elsewhere; log-spaced then linear checkpoints (D-022) |
-| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-21; L-11 retired (§8) |
+| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-22; L-11 retired (§8) |
 | No phase arm; no learning-rate schedule stated | Phase arm and warmup–stable–decay schedule (D-025) |
 | Unknowns 3 and 4: "deferred; one run", promoted if time allows; §11 result 1, "the deduplication result" † | Both runs dropped. Unknown 3 is answered by the filter analysis only, so §11's first result is what the filter removes from sibling records, not whether a deduplicated corpus memorizes less (D-038, L-21) |

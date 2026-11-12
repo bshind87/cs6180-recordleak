@@ -270,7 +270,7 @@ def test_pair_phase_mismatch_is_flagged(canary_set):
 def run_row(run_id, paired, **kw):
     row = empty_row("runs")
     row.update(run_id=run_id, paired_run_id=paired, seed=1, gpu_type="A100-80GB", gpu_memory_mib=81920, precision="bf16",
-               deterministic=True, lr_schedule="wsd")
+               deterministic=True, lr_schedule="wsd", lr_decay_shape="linear")
     row.update(kw)
     return row
 

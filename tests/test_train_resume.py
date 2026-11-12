@@ -1,0 +1,175 @@
+"""The chained-job guarantee (invariant test 9, D-027, D-037), on CPU with a tiny model.
+
+Runs the real training script in subprocesses. A run is hard-killed (SIGKILL, no cleanup) at the
+points where a kill is most dangerous, resumed by simply running the same command again, and
+compared bit for bit with an uninterrupted run:
+  - per-step training loss;
+  - the occurrence log;
+  - SHA-256 of the final model and optimizer state;
+  - every evaluation checkpoint and the final fp16 weights.
+Two uninterrupted runs are also compared with each other first: without that baseline, a resume
+comparison proves nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import torch
+
+from recordleak.canary.schema import TABLES
+from recordleak.train.loader import segment_bounds
+
+REPO = Path(__file__).resolve().parent.parent
+TRAIN = REPO / "third_party" / "nanoGPT" / "train.py"
+VOCAB, WINDOW_LEN, N_WINDOWS, PAD = 64, 17, 64, 63
+PER_STEP = 4  # batch_size 2 x gradient_accumulation_steps 2: 16 steps
+ITEMS = [("c1", 1), ("c2", 2), ("c4", 4), ("c8", 8)]
+
+
+@pytest.fixture(scope="module")
+def corpus(tmp_path_factory):
+    d = tmp_path_factory.mktemp("corpus")
+    rng = random.Random(0)
+    tokens = np.random.default_rng(0).integers(0, VOCAB - 1, size=(N_WINDOWS, WINDOW_LEN), dtype=np.uint16)
+    rows, used = [], set()
+    for item, r in ITEMS:
+        for k in range(r):
+            lo, hi = segment_bounds(0, N_WINDOWS, r, k)
+            w = rng.choice([w for w in range(lo, hi) if w not in used])
+            used.add(w)
+            tokens[w, 10:] = PAD  # padded tail, so masked targets are exercised
+            rows.append({"corpus_id": "T", "item_id": item, "item_kind": "canary", "occurrence_idx": k,
+                         "segment_idx": k, "window_idx": w, "slot_len": 10, "stream_token_offset": w * WINDOW_LEN})
+    tokens.tofile(d / "tokens.bin")
+    pq.write_table(pa.Table.from_pylist(rows, schema=TABLES["placements"].schema), d / "placements.parquet")
+    (d / "spans.json").write_text(json.dumps([[0, N_WINDOWS, r] for _, r in ITEMS]))
+    return d
+
+
+def write_config(path: Path, corpus: Path, run_dir: Path) -> Path:
+    path.write_text(f'''
+[run]
+run_id = "T0"
+run_dir = "{run_dir}"
+seed = 3
+data_order_seed = 5
+
+[data]
+tokens = "{corpus / 'tokens.bin'}"
+window_len = {WINDOW_LEN}
+pad_id = {PAD}
+placements = "{corpus / 'placements.parquet'}"
+spans = "{corpus / 'spans.json'}"
+
+[model]
+n_layer = 2
+n_head = 2
+n_embd = 16
+vocab_size = {VOCAB}
+dropout = 0.1  # so the RNG restore on resume is exercised; core runs use 0
+
+[optim]
+learning_rate = 3e-3
+min_lr = 3e-4
+warmup_frac = 0.125
+decay_start_frac = 0.75
+batch_size = 2
+gradient_accumulation_steps = 2
+
+[system]
+device = "cpu"
+precision = "fp32"
+compile = false
+deterministic = true
+
+[checkpoints]
+resume_every_steps = 3
+eval_steps = [2, 5, 9, 16]
+''')
+    return path
+
+
+def train(config: Path, kill: str | None = None) -> int:
+    env = {k: v for k, v in os.environ.items() if k not in ("RL_TEST_KILL", "SLURM_JOB_ID")}
+    if kill:
+        env["RL_TEST_KILL"] = kill
+    p = subprocess.run([sys.executable, str(TRAIN), f"--run_config={config}"], env=env, capture_output=True,
+                       text=True, timeout=300)
+    if p.returncode not in (0, -signal.SIGKILL):
+        raise AssertionError(f"train.py exited {p.returncode}\n{p.stdout[-2000:]}\n{p.stderr[-4000:]}")
+    return p.returncode
+
+
+def results(run_dir: Path) -> dict:
+    done = json.loads((run_dir / "TRAIN_DONE").read_text())
+    ckpts = {}
+    for p in sorted((run_dir / "ckpt").glob("step_*.pt")) + [run_dir / "final_fp16.pt"]:
+        ckpts[p.name] = torch.load(p, weights_only=True)
+    loss = pq.read_table(run_dir / "outputs" / "train_loss.parquet").to_pylist()
+    occ = pq.read_table(run_dir / "outputs" / "occurrences.parquet").to_pylist()
+    return {"state": done["state_sha256"], "final_step": done["final_step"], "ckpts": ckpts, "loss": loss, "occ": occ}
+
+
+def assert_identical(a: dict, b: dict) -> None:
+    assert a["final_step"] == b["final_step"] == N_WINDOWS // PER_STEP
+    assert [r["loss"] for r in a["loss"]] == [r["loss"] for r in b["loss"]]  # exact float equality
+    assert a["loss"] == b["loss"] and a["occ"] == b["occ"]
+    assert a["state"] == b["state"]
+    assert a["ckpts"].keys() == b["ckpts"].keys() == {"step_000000002.pt", "step_000000005.pt", "step_000000009.pt",
+                                                      "step_000000016.pt", "final_fp16.pt"}
+    for name in a["ckpts"]:
+        for k in a["ckpts"][name]:
+            assert torch.equal(a["ckpts"][name][k], b["ckpts"][name][k]), (name, k)
+
+
+@pytest.fixture(scope="module")
+def baseline(corpus, tmp_path_factory):
+    d = tmp_path_factory.mktemp("baseline")
+    assert train(write_config(d / "run.toml", corpus, d / "run")) == 0
+    return results(d / "run")
+
+
+def test_two_uninterrupted_runs_are_bit_identical(corpus, baseline, tmp_path):
+    assert train(write_config(tmp_path / "run.toml", corpus, tmp_path / "run")) == 0
+    assert_identical(baseline, results(tmp_path / "run"))
+    assert len(baseline["loss"]) == 16 and len(baseline["occ"]) == sum(r for _, r in ITEMS)
+
+
+@pytest.mark.parametrize("kill", [
+    "9:after_log_commit",           # log rows for steps 6-8 committed, checkpoint 9 never written
+    "6:after_resume_checkpoint",    # killed right after a checkpoint
+    "8:after_step",                 # mid-segment: rows for steps 6-7 only in memory
+])
+def test_killed_and_resumed_run_is_bit_identical(corpus, baseline, tmp_path, kill):
+    config = write_config(tmp_path / "run.toml", corpus, tmp_path / "run")
+    assert train(config, kill=kill) == -signal.SIGKILL, "the kill point was never reached"
+    assert not (tmp_path / "run" / "TRAIN_DONE").exists()
+    assert train(config) == 0
+    assert_identical(baseline, results(tmp_path / "run"))
+
+
+def test_two_kills_in_one_run(corpus, baseline, tmp_path):
+    config = write_config(tmp_path / "run.toml", corpus, tmp_path / "run")
+    assert train(config, kill="4:after_step") == -signal.SIGKILL
+    assert train(config, kill="12:after_log_commit") == -signal.SIGKILL
+    assert train(config) == 0
+    assert_identical(baseline, results(tmp_path / "run"))
+
+
+def test_a_finished_run_exits_at_once(corpus, tmp_path):
+    config = write_config(tmp_path / "run.toml", corpus, tmp_path / "run")
+    assert train(config) == 0
+    before = (tmp_path / "run" / "TRAIN_DONE").read_text()
+    assert train(config) == 0
+    assert (tmp_path / "run" / "TRAIN_DONE").read_text() == before

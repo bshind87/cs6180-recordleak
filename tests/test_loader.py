@@ -5,8 +5,9 @@ import random
 import numpy as np
 import pytest
 
-from recordleak.train.loader import WindowLoader, dry_run, segment_bounds, shuffle_boundaries, window_order
-from recordleak.train.occurrences import OccurrenceLog
+from recordleak.train.loader import (WindowLoader, check_pinned_order, dry_run, segment_bounds, shuffle_boundaries,
+                                     window_order)
+from recordleak.train.steplog import OccurrenceLog
 
 N_WINDOWS, WINDOW_LEN, PER_STEP, PAD = 256, 9, 4, 99
 # (item, start, end, r): whole-stream items at every power-of-two level, plus a phase-arm item whose
@@ -58,6 +59,7 @@ def test_order_is_pinned_across_numpy_releases():
     # Known answer. If this fails after a numpy upgrade, the order changed: A/B pairs or a resume
     # across environments would no longer read the same windows.
     assert window_order(10, [0, 5], seed=7).tolist() == KNOWN_ORDER
+    check_pinned_order()  # the same check every training job runs before reading a window
 
 
 def test_dry_run_reproduces_planned_counts_in_planned_order():

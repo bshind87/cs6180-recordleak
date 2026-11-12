@@ -41,14 +41,14 @@ third_party/nanoGPT/         vendored at a pinned commit (VENDORED.md); our chan
 recordleak/
   canary/                    schema, name generator, near-miss filter, templates, layout, generator CLI
   corpus/ †                  base text, injection, packing
-  train/ †                   deterministic resumable loader
+  train/                     deterministic resumable loader, schedule, checkpoints, logs
   eval/ †                    extraction, exposure, role loss, bits stored
   pipeline/                  login-node chain driver for Explorer (topup.py)
   analysis/ †
 configs/                     slice.toml, core.toml
 scripts/fetch_blocklists.py  real-name and place lists for the near-miss filter
-slurm/                       Explorer job scripts (environment, GPU check, canary generation; training †)
-tests/                       schema, generator and (later) invariant tests
+slurm/                       Explorer job scripts (environment, GPU check, tests, canaries, training; evaluation †)
+tests/                       schema, generator, loader, kill-and-resume and Slurm-script tests
 ```
 
 ## Data

@@ -13,6 +13,25 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-042 · 2026-11-12 · The learning-rate decay is linear, and each run records its decay shape
+
+Settles a shape D-025 left open ("a decay to `min_lr`").
+
+**Decision.**
+- **Linear decay** from `decay_start_frac` to `min_lr`, which it reaches at the final step.
+- **`runs.lr_decay_shape` records it.** Paired and core runs must match on it, so the shape is never ambiguous from the data alone.
+
+**Alternatives considered.** The convex and cooldown shapes from the warmup–stable–decay literature, some of which give slightly better final loss.
+
+**Reasoning.**
+- **We are not optimizing final loss.** The decay phase is descriptive only (D-025) and confounded by the learning rate (L-18). Tuning its shape is effort spent on the part already agreed not to be interpreted.
+- **Linear has one parameter and no ambiguity,** so anyone reading the paper can reproduce it.
+- **It does not create an artifact in the decline analysis.** A convex decay drops fast and then flattens, which effectively freezes the model early in the decay phase. That suppresses both further memorization and further forgetting, the two things the late-training analysis is trying to tell apart. A gradual decline does neither.
+
+**Driven by.** User (2026-11-12).
+
+---
+
 ## D-041 · 2026-11-12 · Every evaluation checkpoint is copied to durable storage and off to the laptop
 
 Supersedes D-033's "left behind" list for evaluation checkpoints. Resume checkpoints and packed corpora are still left behind.
@@ -22,7 +41,7 @@ Supersedes D-033's "left behind" list for evaluation checkpoints. Resume checkpo
 - **What is still left behind.** Resume checkpoints (`resume.pt`, with optimizer state) and packed corpora stay on `/scratch`.
 - **This applies unconditionally,** not only when exposure slips.
 
-**Size, arithmetic only.** About 28 log-spaced and linear checkpoints per run plus up to 6 phase checkpoints, at about 92 MB each: roughly 15 to 19 GB for six runs. That fits in the 1 TB course allocation and, per the user, on the laptop. The transfer time through `xfer` has not been measured.
+**Size, arithmetic only.** 28 checkpoints per run after 1/8 of training (5/32 through 32/32), up to 6 phase checkpoints, and the log-spaced ones before 1/8, whose count is not yet set. At about 92 MB each, that is roughly 15 to 19 GB for six runs without the log-spaced ones, plus about 0.55 GB for each log-spaced checkpoint per run. That fits in the 1 TB course allocation and, per the user, on the laptop. The transfer time through `xfer` has not been measured.
 
 **Alternatives considered.**
 - Copying them only if exposure slips past 12-05. By then, the copy would be a decision made under deadline pressure on top of a failure.
@@ -52,7 +71,7 @@ Supersedes D-033's "left behind" list for evaluation checkpoints. Resume checkpo
 **Reasoning.**
 - **The tripwire tests the pipeline end to end, not whether one piece is finished.** 11-19 falls after step 3 of the build order (D-039).
 - **Exposure is the one component where a mistake means re-running evaluation, not just waiting.** That makes it the schedule risk.
-- **Correction to a premise (2026-11-12).** The risk is engineering, not compute. D-022's figure of about five times the training compute was for exhaustive search at all 28 checkpoints, which the design had already ruled out. At the 4 planned exact-exposure checkpoints, even exhaustive search comes to less than the training compute. Both figures are arithmetic from the budget, not measurements.
+- **Correction to a premise (2026-11-12).** The risk is engineering, not compute. D-022's figure of about five times the training compute was for exhaustive search at 28 checkpoints, the ones after 1/8 of training, which the design had already ruled out. The log-spaced checkpoints before 1/8 come on top of those 28, so exhaustive search at every checkpoint would cost more still. At the 4 planned exact-exposure checkpoints, even exhaustive search comes to less than the training compute. Both figures are arithmetic from the budget, not measurements.
 - **Fallback.** The fallback results in proposal §11 rest on extraction, loss and bits stored. None of them needs exact exposure.
 
 **Driven by.** User (2026-11-12), after R0 and P1 missed their dates.
