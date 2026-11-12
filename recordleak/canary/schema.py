@@ -29,6 +29,8 @@ FIELDS = ("name", "city", "account_id", "amount")
 SIDES = ("A", "B")
 ARMS = ("core", "entropy", "frequency", "phase")
 PHASE_WINDOWS = ("early", "middle", "late")  # phase arm (D-025)
+# Fractions of training each phase window spans (D-025): equal lengths, `early` starting after warmup.
+PHASE_BOUNDS = {"early": (0.02, 0.33), "middle": (0.35, 0.66), "late": (0.69, 1.0)}
 FAMILY_SIZE_LEVELS = ("small", "mid", "large")
 REP_LEVELS = (1, 2, 4, 8, 16, 32, 64, 128)
 INSURANCE_REP_LEVELS = (256, 512)  # core arm only (D-021)

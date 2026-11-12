@@ -81,9 +81,15 @@ Within a run: the effect of format on extraction, exposure and bits stored, as a
   - either string contains the other, for list entries of 5 or more characters; or
   - a common prefix of 6 or more characters, after case and diacritic normalization.
 
-  Rejected draws are resampled and the rejection rate is logged. Separately, no generated value may appear anywhere in either base-corpus split.
+  Rejected draws are resampled and the rejection rate is logged.
+- **Absent from what the model can see (D-043).** No generated value occurs anywhere in the base text or the structured background, in either split:
+  - **Digit fields:** secrets and amounts, inside any ASCII digit run, standalone or not.
+  - **Names and cities:** case-insensitively, inside any letter run.
+
+  The generator checks each draw against the base-text index (§4) and redraws on a hit. Hits are counted per field and per arm (`draw_stats.base_text.by_field_arm`).
 - **`space_log2`.** The log2 size of the generator's candidate space for that field under the block's settings. For identifiers it is exactly *n* × log2 10.
   - **For names and cities it is nominal.** The near-miss filter rejects part of the space, and accepted draws are uniform over the accepted set only. Effective entropy is `space_log2 + log2(filter_accepted_fraction)`, with the fraction measured per syllable count in the generator manifest (`draw_stats.by_syllables`). Analysis uses the effective figure and states that it is estimated from measured acceptance.
+  - **The base-text filter costs every field a little more** (D-043). Effective entropy adds `log2(base_accepted_fraction)`, measured per field and arm (`draw_stats.base_text.by_field_arm`). For secrets and amounts it is the only reduction.
 
 ### Templates
 
@@ -179,13 +185,35 @@ Like a canary row, with `filler_id` in place of `canary_id`, no `block_id`, and 
 - **Secondary** (run R8; dropped by D-038, so not built). Identical except that digits may group up to three (`\p{N}{1,3}`).
 - The non-digit vocabularies of the two differ as a side effect (L-17).
 
+### Build order (D-043)
+
+1. **Split** the base text (`recordleak/corpus/base.py`).
+2. **Train the tokenizer** on the training split only (`recordleak/corpus/tokenizer.py`).
+3. **Generate the structured background** for each split (`recordleak/corpus/background.py`).
+4. **Build each split's base stream:** tokenized, with EOS before every document (`recordleak/corpus/stream.py`).
+5. **Build the base-text index** over both decoded streams (`recordleak/corpus/index.py`).
+6. **Generate the canary set** against that index.
+7. **Inject the records and pack the corpus.**
+
+Steps 2 to 5 are `python -m recordleak.corpus.prepare`.
+
+- **The base-text index.** Each document of each stream is decoded from its ids back to bytes, between special tokens, and indexed:
+  - every n-digit substring of every ASCII digit run, for each digit length the canary configs use;
+  - every suffix of every lowercase letter run, up to 18 bytes, for words of 4 to 18 letters.
+- **Why the decoded stream and not the source.** Decoding is lossless, so the decoded bytes are the source with literal special-token strings removed. Removing one joins its neighbours, and the index sees that join.
+  - Special tokens separate documents, and the index never matches across one, just as the model never sees bytes across them.
+  - A window of the packed corpus holds substrings of these segments only. Searching the segments is therefore the same as searching every window.
+  - A token boundary cannot create bytes. The lossless decode is what rules that out (D-043).
+
 ### Base text and splits (D-016, D-018)
 
 - **Source.** FineWeb-Edu (sample-10BT), split by document hash into 1B training tokens and 10M validation tokens, with exact deduplication across the boundary.
-- **Structured background.** Synthetic text at 2% of tokens, split equally across kv, json and csv:
-  - from non-personal schemas, with keys disjoint from the canary keys;
-  - never containing `CX-`; filtered against all canary values;
-  - with varying slot values.
+- **Structured background.** Synthetic text at 2% of each split's tokens (background / (base + background), counted in our tokenizer), in equal thirds of kv, json and csv by tokens:
+  - from non-personal schemas: weather observations, inventory rows, sensor readings. Keys share no word with the canary templates, and values are codes, numbers and common nouns;
+  - never containing `CX-`;
+  - with varying slot values;
+  - **generated before the canaries**, which are then filtered against base text and background together (D-043). This replaces "filtered against all canary values";
+  - placed among the base documents at seeded random positions.
 - **Both splits carry the background; only the training split carries records.**
 
 ### `corpora.parquet`: one row per built corpus
@@ -387,7 +415,7 @@ These live in `tests/`. A failure in any of them blocks generation, training or 
 - This applies to the corpus, extraction and exposure tests too. A test that has never failed is not yet evidence of anything.
 
 1. Every value's actual count across all canaries (both sides) and fillers equals its declared `shared_count`. In the `core` and `entropy` arms, every count is 1. Secrets and amounts are counted as one pool of digit strings.
-2. No generated name or city fails the near-miss filter against the real-name and place lists, or appears in either base-corpus split.
+2. No generated name or city fails the near-miss filter against the real-name and place lists. No generated value of any field occurs anywhere in the base text or background of either split: digit strings inside any digit run, names and cities case-insensitively inside any letter run (D-043).
 3. Under every tokenizer in use, a canary's secret has identical token IDs in all four of its renderings.
 4. Every record occurrence sits at a window start, laid out as `EOS · record · EOS · padding`, and fits inside the window.
 5. In each corpus, every canary on the exposed side has `rep_level` placements, every canary on the unexposed side has none, and every filler has exactly one.
@@ -422,7 +450,7 @@ These are properties of the design, stated here so they are not first discovered
 - **L-16. Dedup is a second pass.** FineWeb-Edu is already MinHash-deduplicated, so the dedup result measures a second pass, not deduplication of raw scrape (D-016).
 - **L-17. The two tokenizers differ in more than digits.** At a fixed vocabulary size the non-digit vocabularies also differ, so the Unknown 4 comparison changes digit handling mainly, not exclusively (D-015).
 - **L-18. The `late` phase window overlaps learning-rate decay.** Its canaries carry a learning-rate confound that `early` and `middle` do not, so `late` is descriptive only (D-025).
-- **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2).
+- **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2). The base-text filter (D-043) adds a further measured term for every field, digit fields included.
 - **L-20. Pretraining only.** Every model is trained from scratch, so no claim is made about memorization during fine-tuning of a pretrained model. That is a separate regime with its own priors (proposal §4).
 - **L-21. Unknowns 3 and 4 are only partly answered.** The dedup training run (R7) and the tokenizer run (R8) were dropped (D-038). Deduplication is assessed by what the filter removes from sibling records, not by whether a deduplicated corpus memorizes less. Tokenization is not varied.
 - **L-22. Onset resolution is coarse at high repetition.** A canary with *r* repetitions is seen once every 1/*r* of training. At 128, that is more often than any feasible checkpoint schedule, so onset cannot be resolved to a single occurrence. It is reported as an interval: the `seen_reps` at the last checkpoint before the canary becomes extractable, and at the first one where it is. Onset is exact only where checkpoints are denser than occurrences. The analysis never collapses the interval to a midpoint or any other point estimate. Plots and models use both ends.

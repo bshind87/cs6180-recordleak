@@ -13,6 +13,48 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-043 · 2026-11-12 · No generated value may occur anywhere in what the model can see; the base split comes before canary generation
+
+Option A of 2026-11-12. Extends the "appears in either base-corpus split" clause of invariant test 2 from whole words to any occurrence.
+
+**Decision.**
+- **What is rejected.** The generator rejects, and redraws, any value that occurs anywhere in the base text or the structured background, in either split:
+  - digit fields (secrets and amounts) if they occur inside any ASCII digit run, standalone or not;
+  - names and cities if they occur case-insensitively inside any letter run.
+- **The search covers the decoded stream, not the source text** (`recordleak/corpus/index.py`). Each document of the tokenized base stream is decoded back to bytes between special tokens, and the index is built from those bytes.
+- **New order of the build:**
+  1. split;
+  2. tokenizer, on the training split;
+  3. structured background for each split;
+  4. the base stream of each split;
+  5. the base-text index;
+  6. canary generation;
+  7. injection and packing.
+
+  The background therefore exists before the canaries, and the filter treats base text and background as one corpus. The slice canary set is regenerated.
+- **Rejections are recorded per field and per arm** (`draw_stats.base_text.by_field_arm`): draws, duplicates, base-text hits, the accepted fraction and its cost in bits. Effective entropy adds this cost to the nominal and near-miss terms (L-19).
+- **Measured on the full training split before the core set is generated.** The digit coverage is reported with the core generation. If rejection materially shrinks the accepted space, 6-digit secrets are revisited before generating, not after.
+
+**Evidence** (shard 013 of FineWeb-Edu sample-10BT, 190.1M GPT-2 tokens):
+- 6.53% of all 6-digit strings occur inside some ASCII digit run, and 0.70% as a standalone 6-digit number.
+- Coverage roughly doubled with each doubling of text (1.71% at a quarter of the shard, 3.38% at half).
+- On the slice (5.54M training tokens, 25.3M characters with background, both splits) it is 0.64%.
+
+**Alternatives considered.** Option B: keep the values, record each one's base-text count as a covariate, and relax test 6 for digit fields.
+
+**Reasoning.**
+- **Exposed canaries settle it, not test 6.** Base-text occurrences of an exposed secret are exposures the occurrence log never counts, so `seen_reps` would be wrong by a different amount for each canary. That corrupts the dose–response curve, the headline result, in a way that looks like noise rather than a bug.
+- **A covariate cannot repair it.** The extra exposures differ in position, context and count, not only in number.
+- **The cost is small.** At shard 013's rate it is about 0.10 bits per secret (−log2(1 − 0.0653), arithmetic from the measured rate), recorded per field from the measured rate, as L-19 does.
+- **Why the decoded stream.** It is the exact text any window can show the model.
+  - **A correction to the premise, recorded.** Byte-level BPE cannot create bytes at a token boundary: decoding a document's ids gives back its exact bytes. So a token boundary alone cannot make a value appear that the source lacks.
+  - **The joins that are real** come from two places. One is stripping a literal special-token string out of the source, which joins its neighbours. The other is the boundary between documents, which a special token separates.
+  - The decoded-stream index gets both right: it sees the stripped join, and it never matches across a special token. A test checks each case.
+
+**Driven by.** User (2026-11-12), Option A, with four implementation requirements: measure before the core generation, include the background, search the packed representation, record per field and arm.
+
+---
+
 ## D-042 · 2026-11-12 · The learning-rate decay is linear, and each run records its decay shape
 
 Settles a shape D-025 left open ("a decay to `min_lr`").

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import random
 import tomllib
 from collections import Counter
@@ -11,6 +12,7 @@ from recordleak.canary import generate as gen_mod
 from recordleak.canary.design import design_counts_per_template, filler_plan, layout
 from recordleak.canary.generate import ValueSource, generate
 from recordleak.canary.namegen import amount_string
+from recordleak.corpus.index import build_index
 from recordleak.canary.nearmiss import NearMissFilter
 from recordleak.canary.schema import FORMATS, SIDES
 from recordleak.canary.templates import FIELD_ORDERS, build_templates
@@ -180,8 +182,53 @@ def test_cli_writes_all_files(tmp_path):
     names, places = tmp_path / "names.txt", tmp_path / "places.txt"
     names.write_text("Maria\nJohnson\n")
     places.write_text("Ostrava\n")
+    build_index(["no generated value here 123"], [6, 10], width=18, min_len=4).save(tmp_path / "index")
     gen_mod.main(["--config", str(ROOT / "configs" / "slice.toml"), "--out", str(tmp_path / "out"),
-                  "--names", str(names), "--places", str(places)])
+                  "--names", str(names), "--places", str(places), "--base-index", str(tmp_path / "index")])
     for name in ("blocks", "templates", "pools", "canaries", "fillers"):
         assert (tmp_path / "out" / f"{name}.jsonl").exists()
-    assert (tmp_path / "out" / "manifest.json").exists()
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    assert manifest["base_index"]["sha256"] and manifest["draw_stats"]["base_text"]["by_field_arm"]
+
+
+def test_cli_refuses_without_a_base_index(tmp_path):
+    with pytest.raises(SystemExit):
+        gen_mod.main(["--config", str(ROOT / "configs" / "slice.toml"), "--out", str(tmp_path / "out"),
+                      "--allow-no-blocklists"])
+
+
+def _values(cs):
+    words, digits = set(), set()
+    for r in cs.canaries + cs.fillers:
+        f = r.fields
+        words.update([f["name"].first, f["name"].last, f["city"].value])
+        digits.update([f["account_id"].secret, f["amount"].value])
+    return words, digits
+
+
+def test_no_generated_value_occurs_in_the_base_text():
+    """D-043, invariant tests 2 and 6 at generation. The base text is built to contain half of the values
+    an unfiltered run would draw (inside longer words, in upper case, inside longer digit runs), so the
+    filter has to reject many draws for this to pass, and every field kind must record hits."""
+    words, digits = _values(generate(SMALL, NAMES, PLACES, version="test"))
+    planted_w, planted_d = sorted(words)[::2], sorted(digits)[::2]
+    text = " ".join(f"xx{w.upper()}yy" for w in planted_w) + " " + " ".join(f"9{d}7" for d in planted_d)
+    index = build_index([text], [6, 10], width=18, min_len=4)
+    cs = generate(SMALL, NAMES, PLACES, base_index=index, version="test")
+    got_w, got_d = _values(cs)
+    assert not any(index.has_word(w) for w in got_w) and not any(index.has_digits(d) for d in got_d)
+    by_kind = Counter()
+    for k, v in cs.stats["base_text"]["by_field_arm"].items():
+        by_kind[k.split("|")[0].split(":")[0]] += v["base_text_hits"]
+    assert all(by_kind[f] > 0 for f in ("first_name", "last_name", "city", "account_id", "amount")), by_kind
+
+
+def test_rejections_are_recorded_per_field_and_arm():
+    words, digits = _values(generate(SMALL, NAMES, PLACES, version="test"))
+    index = build_index([" ".join(sorted(words)) + " " + " ".join(sorted(digits))], [6, 10], width=18, min_len=4)
+    stats = generate(SMALL, NAMES, PLACES, base_index=index, version="test").stats["base_text"]["by_field_arm"]
+    arms = {k.split("|")[1] for k in stats}
+    assert "filler" in arms and len(arms) > 2
+    for v in stats.values():
+        eligible = v["draws"] - v["duplicates"]
+        assert v["base_accepted_fraction"] == pytest.approx(1 - v["base_text_hits"] / eligible)
