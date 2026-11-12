@@ -23,5 +23,5 @@ conda create --prefix "$RL_ENV" -c conda-forge python=3.12 -y
 "$PY" -m pip install "$TORCH_SPEC" --index-url "$TORCH_INDEX"
 "$PY" -m pip install -e "$RL_REPO" pytest
 "$PY" -m pip freeze > "$RL_ENV/requirements.lock"
-"$PY" -c 'import numpy, torch, tomllib, pyarrow, rapidfuzz; torch.from_numpy(numpy.zeros(1)); print("torch", torch.__version__, "cuda", torch.version.cuda)'
+"$PY" -c 'import numpy, torch, tomllib, pyarrow, rapidfuzz, tokenizers; torch.from_numpy(numpy.zeros(1)); print("torch", torch.__version__, "cuda", torch.version.cuda)'
 "$PY" -m pytest -q "$RL_REPO/tests"
