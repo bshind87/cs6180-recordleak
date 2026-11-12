@@ -1,11 +1,12 @@
 #!/bin/bash
-# Write the checksum manifest for the end-of-November copy-off to the laptop (D-033).
+# Write the checksum manifest for the copy-off to the laptop on 2026-12-06 (D-033, D-039).
 # RL_DURABLE holds exactly the copy-off set, so every file under it is listed:
-#   runs/<run_id>/    final fp16 weights, all parquet outputs (occurrences included), config, manifests
+#   runs/<run_id>/    final fp16 weights, every evaluation checkpoint (ckpt/step_*.pt, D-041),
+#                     all parquet outputs (occurrences included), config, manifests
 #   corpora/<id>/     placements.parquet and the corpus manifest, never packed tokens
 #   canaries/<set>/   the canary set and its manifest
-# Resume checkpoints, intermediate evaluation checkpoints and packed corpora stay on
-# scratch; finding one here is an error. Hashing is compute, so this is a job.
+# Resume checkpoints (with optimizer state) and packed corpora stay on scratch; finding one
+# here is an error. Hashing is compute, so this is a job.
 #     mkdir -p logs && sbatch slurm/copyoff_manifest.sbatch
 #SBATCH --job-name=rl-manifest
 #SBATCH --partition=short
@@ -21,7 +22,7 @@ source "$SLURM_SUBMIT_DIR/slurm/common.sh"
 job_header
 
 cd "$RL_DURABLE"
-stray=$(find . -type f \( -name 'resume*' -o -name '*.bin' -o -name '*.npy' -o -name 'ckpt_*' \) -print)
+stray=$(find . -type f \( -name 'resume*' -o -name '*.bin' -o -name '*.npy' \) -print)
 [[ -z "$stray" ]] || die "regenerable files in the copy-off set; move them to scratch first:
 $stray"
 shopt -s nullglob

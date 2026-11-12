@@ -6,6 +6,9 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-12.** nanoGPT vendored, unmodified, at `3adf61e` (`third_party/nanoGPT/VENDORED.md`). Deterministic window loader and occurrence log written (`recordleak/train/`), with 10 tests: order within segment intervals, a pinned known-answer order, dry-run counts, padding targets, and resume after a kill between the log commit and the checkpoint. Two deliberate breakages each failed the expected tests. D-041: every evaluation checkpoint is copied off. Tripwire made explicit: both cuts at once. 93 tests pass locally.
+- **2026-11-12.** R0 (due 11-06), P1 (11-10) and the 11-13 milestones missed: the training, corpus and evaluation code did not exist. D-038: R7 and R8 dropped. D-039: compute ends 12-05, copy-off 12-06, analysis 12-06 to 12-16; the build order is set. D-040: tripwire on 11-19; exposure built benchmark-first, with its fallback decided on 11-30. L-21 added. Step 1 started.
+- **2026-11-12.** `env_check` on d1029 (job 11809448, repo `f39734e`): allocated card 3; `nvidia-smi` saw only that card, as index 0, and torch saw one device with the same UUID. Both 80 GB nodes block access to unallocated cards, so the isolation question is closed. A100-SXM4-80GB, 79.3 GiB, 108 SMs, capability 8.0, bf16.
 - **2026-11-10.** Isolation: both `env_check` jobs were allocated one GPU (`gres/gpu=1`). d1028 showed the job one GPU, so it blocks access to the others; d1026 showed two, so it does not. Why d1026 showed 2 rather than all 3 of its cards in the snapshot is unexplained. d1029 not yet observed. The one-device guard stays. `slurm/README.md` step 1 is back to `rsync` through the transfer node: the repo is private and the cluster holds no GitHub credentials.
 - **2026-11-10.** D-037: the R0 determinism check compares runs on one class, in deterministic mode, bit for bit; the cross-class comparison is dropped. `runs` gains `deterministic`. Proposal revision 4: §4 rewritten around format priors, and the claim that no pretrained model allows counting is corrected (Pythia publishes its data and order); L-20 added. 83 tests pass locally.
 - **2026-10-30.** Environment built on Explorer by the user (torch 2.5.1+cu121, Python 3.12, in course storage); 72 tests passed there. `env_check` measured both A100 classes (D-036): 80 GB on d1028 and 40 GB on d1026, both with 108 SMs and bf16. Every GPU job is now pinned to `a100@80g` and must see exactly one device; `jobs` gains `gpu_uuid`. The d1026 job saw two GPUs in `nvidia-smi` against one allocated; cause not yet known. `numpy` added to the dependencies (torch warned that it was missing); `requires-python` set to 3.12, the version Explorer runs. 82 tests pass locally.
@@ -96,7 +99,7 @@ Newest first. One or two lines per entry: what changed, never a result that was 
     - Each run holds at most one running and one pending job. When its training is complete, its evaluation job takes the same two slots.
     - **Batch 1:** R1–R4 (seeds 1 and 2, both corpora). That is 8 of 8 submitted, so nothing else can be queued on `gpu` while it runs.
     - **BM and P1 run on `gpu-short`,** which has its own QOS, so they never compete with core runs for the `gpu` cap.
-    - **Batch 2:** R5 and R6 (seed 3), started as batch-1 runs finish. The remaining slots go to batch-1 evaluations, then to R7 and R8 if they are promoted (D-035).
+    - **Batch 2:** R5 and R6 (seed 3), started as batch-1 runs finish. The remaining slots go to batch-1 evaluations.
     - A pair's two runs go in the same batch.
 
 ---
@@ -107,12 +110,12 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 
 | When | Question | Evidence | Default if the evidence is clear |
 |---|---|---|---|
-| After the exposure benchmark, R0 and P1 | 3 × {A, B} or 2 × {A, B}? | Measured training throughput and evaluation cost per checkpoint, scaled to the core budget | 3 × {A, B}; drop to 2 × {A, B} only if the six runs plus their evaluation and copies do not fit before 2026-11-27 (D-035) |
+| After the exposure benchmark, R0 and P1 | 3 × {A, B} or 2 × {A, B}? | Measured training throughput and evaluation cost per checkpoint, scaled to the core budget | 3 × {A, B}; drop to 2 × {A, B} only if the six runs plus their evaluation and copies do not fit before 2026-12-05 (D-039) |
 | After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512 | If nothing does: stop and redesign the ladder or the model size before building the core corpora |
-| 2026-11-13, after the dedup filter analysis | Run R7 and R8? | `dedup_decisions.parquet`; measured throughput | See DEFERRED. Either runs only if it can be trained, evaluated and copied by 2026-11-27 (D-035). |
+| Thu 2026-11-19 | **Tripwire:** has R0 produced its one number? (D-040) | R0's extraction rate, exposed vs unexposed, end to end on the real slice corpus | If not: both cuts at once, mechanically: the frequency arm goes and the core drops to 2 × {A, B}. No further discussion. |
+| Mon 2026-11-30 | Is pruned exposure working? (D-040) | BM on an untrained core-size model with the full canary count, then exposure on real checkpoints | If not: results rest on extraction, bits stored, role loss and the per-field results; exposure is reported at the final checkpoint only, or not at all, as a limitation. |
 | Once the SSA list is in place | Do the final accepted counts change D-032? | `scripts/accepted_space.py` with complete lists | D-032 stands unless the counts reverse it; the counts are reported either way. Never loosen the filter (D-024). |
-| Before batch 1 | Does d1029 block access to unallocated GPUs, as d1028 does? | `sbatch --nodelist=d1029 slurm/env_check.sbatch` (the header prints the allocated index, every GPU `nvidia-smi` sees, and the cgroup) | Correctness does not depend on the answer (D-036). If d1029 does not block them, `gpu_uuid` overlap in `jobs.parquet` is the check that isolation held. |
-| R0 week | Keep deterministic mode on for the core runs? (D-037) | Two short core-size segments on `gpu-short`, one with deterministic mode on and one with it off. R0's slice model is about 5M parameters against 46M in the core, so its cost need not carry over. | Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-11-27. Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. The measured cost and both batches' projected finish dates go in the progress log either way. |
+| R0 week | Keep deterministic mode on for the core runs? (D-037) | Two short core-size segments on `gpu-short`, one with deterministic mode on and one with it off. R0's slice model is about 5M parameters against 46M in the core, so its cost need not carry over. | Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-12-05 (D-039). Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. The measured cost and both batches' projected finish dates go in the progress log either way. |
 | In R0 | Does `--signal` reach the job? | A test submission with `--signal`, read from the job log; no Research Computing ticket | The resume path works without it; a signal only shortens the work lost. |
 
 ---
@@ -123,8 +126,6 @@ Each item is promoted only when its trigger is met. Items are listed in priority
 
 | Item | Answers | Trigger to promote |
 |---|---|---|
-| R7: dedup training run | Unknown 3, downstream half | Decided 2026-11-13: the filter analysis shows the filter does something worth measuring, and the run fits in batch 2's spare slots by 2026-11-27. If exact dedup simply collapses every canary to one copy, the experiment is first redesigned around near-duplicate siblings and that redesign is logged as a decision. |
-| R8: BPE tokenizer run | Unknown 4 | Decided 2026-11-13, after R7: a batch-2 slot is free and the run fits by 2026-11-27. Otherwise this is dropped. |
 | Exact exposure for the 10-digit setting | Entropy arm, exposure version | The benchmark shows room in the evaluation budget. Otherwise the 10-digit setting reports extraction only (D-005). |
 
 ---
@@ -141,12 +142,14 @@ Each item is promoted only when its trigger is met. Items are listed in priority
 | Rotating each tuple's format across seeds | Replaced by within-run matched quadruples (D-003). |
 | Varying entropy with value pools | Pool size moves entropy and frequency together (D-013). |
 | Multi-GPU training | Not on the critical path (proposal §9). |
+| R7, dedup training run (Unknown 3, downstream half) | Its deciding analysis needs built corpora, so the 11-13 date was unreachable, and batch 2 has no spare slots. Unknown 3 is answered by the filter analysis alone (D-038, L-21). |
+| R8, BPE tokenizer run (Unknown 4) | No slot; the secondary tokenizer is not built (D-038, L-21). |
 
 ---
 
 ## Run matrix
 
-Status values are `not started`, `running`, `done` and `failed`. Every run's row in `runs.parquet` carries its tokens-per-parameter figure.
+Status values are `not started`, `running`, `done`, `failed` and `dropped`. Every run's row in `runs.parquet` carries its tokens-per-parameter figure.
 
 | Run | Purpose | Corpus | Tokenizer | Model | Seed | Gate | Status |
 |---|---|---|---|---|---|---|---|
@@ -156,8 +159,8 @@ Status values are `not started`, `running`, `done` and `failed`. Every run's row
 | R1, R2 | Core, seed 1 | A, B | primary | core size | 1 | P1 decision; tests 1–10 pass | not started |
 | R3, R4 | Core, seed 2 | A, B | primary | core size | 2 | same | not started |
 | R5, R6 | Core, seed 3 | A, B | primary | core size | 3 | same, plus the 3 × {A, B} decision | not started |
-| R7 | Dedup | A after dedup | primary | core size | 1 | DEFERRED trigger | not started |
-| R8 | Tokenizer | A, re-tokenized | secondary | core size | 1 | DEFERRED trigger | not started |
+| R7 | Dedup | A after dedup | primary | core size | 1 | — | dropped (D-038) |
+| R8 | Tokenizer | A, re-tokenized | secondary | core size | 1 | — | dropped (D-038) |
 
 - With 4 concurrent jobs, the six core runs take two batches.
 - **How to read P1.** A negative result at 512 repetitions is informative. A positive one overstates the core runs, because at reduced tokens the same repetitions are packed more densely and the model is less trained (D-021).
@@ -168,18 +171,21 @@ Status values are `not started`, `running`, `done` and `failed`. Every run's row
 
 Planned dates; progress is recorded in the log at the top.
 
+**Hard constraint: no Explorer job runs after 2026-12-05 (D-039).** Exposure at every checkpoint, intermediate ones included, is computed on Explorer by then. After 12-05 the only place left to compute anything is the laptop. It holds every evaluation checkpoint (D-041), but its speed for exposure has not been measured. So the 11-30 fallback cannot assume any cluster time in December.
+
 | By | Milestone |
 |---|---|
 | Thu 2026-10-29 | Step 3 decisions logged; design.md and plan.md updated. |
 | Tue 2026-11-03 | **Blackout: Explorer maintenance.** No jobs run; an 8-hour job will not start in the 8 hours before maintenance begins, so nothing long is submitted late on 11-02. Milestones that need no cluster: canary generator committed and tested; Slurm job templates written. |
-| Fri 2026-11-06 | Canary generator; nanoGPT vendored with the loader swap; invariant tests passing on the slice build; **BM measured; R0 done: one measured number, extraction rate for exposed vs unexposed canaries.** |
-| Tue 2026-11-10 | **P1 done and the ladder decision logged.** |
-| Fri 2026-11-13 | Full canary set; corpora A and B built, with all tests passing. **Dedup filter analysis done.** Slurm resume verified by a forced kill. Evaluation harness covers every results table. The 3 × {A, B} decision logged. |
-| Sat 2026-11-14 | Batch 1 (R1–R4) starts, after the co-location check. |
-| Fri 2026-11-20 | Batch 1 trained and evaluated; batch 2 (R5, R6, plus R7 and R8 if promoted) running. |
-| Fri 2026-11-27 | **Compute ends.** Every run trained, evaluated and copied to durable storage. The Thanksgiving days (11-26 to 11-29) are compute days, so the top-up script still has to be run on them (D-034). |
-| Sat–Sun 2026-11-28 to 11-29 | Buffer. |
-| Mon 2026-11-30 | **Copy-off to the laptop** (D-033): `copyoff_manifest.sbatch`, then `pull_copyoff.sh`, verified by checksum. Must finish before the 12-01 maintenance window. |
-| Tue 2026-12-01 | Explorer maintenance. No effect: no compute in December (D-035). |
-| Fri 2026-12-11 | First-pass and final core analysis (Unknowns 1, 2, 5, 6; bits vs extraction; late-training shape), from the laptop copy. Analysis frozen; every plot regenerates from the parquet tables with one command. Writeup drafted. |
+| Fri 2026-11-06 to Fri 11-13 | *Missed.* R0, BM, P1, the full corpora and the dedup analysis were planned here; the training, corpus and evaluation code did not exist yet. The rows below replace them (D-039). |
+| Tue 2026-11-17 (target) | Build steps 1 and 2. Training: vendored nanoGPT, the ordered resumable loader, the warmup–stable–decay schedule, both checkpoint kinds, the occurrence log, the stage markers and `train.sbatch`. Slice corpus: tokenizer, base text, injection, packing, and the corpus invariant tests. |
+| **Thu 2026-11-19** | **Tripwire (D-040).** Step 3 (greedy extraction) done and R0's one number measured end to end on real data. If not, the frequency arm and the third seed are cut. |
+| Sat 2026-11-21 (target) | The R0 determinism check and the two core-size throughput segments measured, and the deterministic-mode decision logged with the figure. Core canary set generated. Pruned exposure search written and BM run. |
+| Tue 2026-11-24 (target) | P1 done and the ladder decision logged. Corpora A and B built, all tests passing. Dedup filter analysis done. Co-location check done. The 3 × {A, B} decision logged from measured throughput. Batch 1 starts. |
+| Mon 2026-11-30 | **Exposure decision (D-040).** |
+| Tue 2026-12-01 | **Blackout: Explorer maintenance.** Chains idle around it: an 8-hour job does not start in the 8 hours before. |
+| — | End dates for batch 1 and batch 2 are set from measured throughput and logged when known. |
+| Sat 2026-12-05 | **Compute ends.** Every run trained, evaluated and copied to durable storage (D-039). |
+| Sun 2026-12-06 | **Copy-off to the laptop** (D-033, D-039): `copyoff_manifest.sbatch`, then `pull_copyoff.sh`, verified by checksum. The laptop copy is the authoritative one. |
+| Sun 2026-12-06 to Tue 12-15 | Analysis and writeup from the laptop copy (Unknowns 1, 2, 5, 6; bits vs extraction; late-training shape). Analysis frozen; every plot regenerates from the parquet tables with one command. |
 | Wed 2026-12-16 | Final presentation, repo and reproducible plots (date assumed unchanged). |

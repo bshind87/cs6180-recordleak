@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 .venv/
+# Python 3.12 + torch 2.5.1 (CPU), matching the Explorer env; runs the training tests locally
+.venv-py312/
 
 # generated artifacts and run outputs
 data/

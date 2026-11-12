@@ -176,7 +176,7 @@ Like a canary row, with `filler_id` in place of `canary_id`, no `block_id`, and 
 ### Tokenizer (D-015)
 
 - **Primary.** Byte-level BPE with a vocabulary of 16,384, trained on the base-corpus training split only, before any record exists in the stream. Every digit is its own pre-token, with no leading space attached.
-- **Secondary** (run R8). Identical except that digits may group up to three (`\p{N}{1,3}`).
+- **Secondary** (run R8; dropped by D-038, so not built). Identical except that digits may group up to three (`\p{N}{1,3}`).
 - The non-digit vocabularies of the two differ as a side effect (L-17).
 
 ### Base text and splits (D-016, D-018)
@@ -219,18 +219,22 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 ## 5. Training
 
 - **Model** (D-022). nanoGPT with 12 layers, 8 heads, width 512 and context 1,024, using the primary tokenizer. One epoch over the corpus.
-- **Vendored code.** nanoGPT is vendored at a pinned commit. Our changes are kept as separate commits and touch only data loading, checkpoint contents and the evaluation-checkpoint schedule (D-006).
+- **Vendored code.** nanoGPT is vendored at commit `3adf61e` (`third_party/nanoGPT/VENDORED.md`). Our changes are kept as separate commits and touch only data loading, checkpoint contents and the evaluation-checkpoint schedule (D-006).
 - **Learning-rate schedule** (D-025). Warmup–stable–decay: linear warmup over `warmup_frac`, constant until `decay_start_frac`, then decay to `min_lr`. Proposed: 0.02 and 0.80. The `middle` phase window plus its measurement interval must end before `decay_start_frac`.
 - **Precision and GPU** (D-026). `precision` (`bf16`, or `fp16` with a gradient scaler) and the GPU type are config values. A job refuses to start on a GPU that doesn't match. Every core run must match on both, which is checked on `runs.parquet`.
   - **Pinned to the 80 GB A100** (D-036): every GPU job requests `--gres=gpu:a100:1 --constraint=a100@80g`. Measured by `env_check` on 2026-10-30: `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 (d1028); the 40 GB class (d1026) reports `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16. No run uses the 40 GB class. Equal SM counts do not imply equal throughput: by NVIDIA's specification the two parts differ in memory bandwidth (not measured here). No throughput measured on one class is applied to the other.
-  - **One device per job.** Every GPU job refuses to start unless `CUDA_VISIBLE_DEVICES` names exactly one device, and records the card's UUID in `jobs.parquet`. Slurm gives concurrent jobs different cards, so this holds whether or not a node blocks access to cards a job was not given. Observed 2026-11-10, each job allocated one GPU (`gres/gpu=1` in `sacct`): d1028 showed the job one GPU, so it blocks the others; d1026 showed two, so it does not. d1029 has not been observed. The guard stays as defense in depth.
+  - **One device per job.** Every GPU job refuses to start unless `CUDA_VISIBLE_DEVICES` names exactly one device, and records the card's UUID in `jobs.parquet`. Slurm gives concurrent jobs different cards, so this holds whether or not a node blocks access to cards a job was not given. Observed 2026-11-10, each job allocated one GPU (`gres/gpu=1` in `sacct`): d1028 showed the job one GPU, so it blocks the others; d1026 showed two, so it does not. d1029 (job 11809448, allocated card 3) showed only that card, renumbered as 0, with the same UUID in `nvidia-smi` and torch, so it blocks the others. Both 80 GB nodes block access to unallocated cards; the guard stays as defense in depth.
 - **Determinism check** (D-037). Run in R0, on the pinned class only, with `torch.use_deterministic_algorithms(True)` and `CUBLAS_WORKSPACE_CONFIG=:4096:8`. An operation with no deterministic implementation then raises an error instead of passing silently. Three slice runs at one seed:
   - **two uninterrupted runs.** Equal results show that the pipeline is deterministic;
   - **one run killed mid-way and resumed** from its resume checkpoint. Equal results show that resume restores model, optimizer, loader and RNG state.
 
   Compared bit for bit: the per-step training loss, and the SHA-256 of the final model and optimizer state. If the two uninterrupted runs differ, the first differing step is reported and the resume comparison is not interpreted. Comparing across GPU classes was rejected: different kernels on different card models make a mismatch uninterpretable.
-  - **Deterministic mode in the core runs.** It is recorded per run (`runs.deterministic`) and must match across core runs. Its throughput cost is measured at core model size, with it on and off (plan.md). Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-11-27. Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. If it stays on, the check covers the real configuration. If not, this section says so with the measured cost.
-- **Loader.** Reads windows in a fixed order. A seed sets initialization and the order of windows *within* each spacing segment (D-019). The loader resumes from the step index.
+  - **Deterministic mode in the core runs.** It is recorded per run (`runs.deterministic`) and must match across core runs. Its throughput cost is measured at core model size, with it on and off (plan.md). Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-12-05 (D-039). Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. If it stays on, the check covers the real configuration. If not, this section says so with the measured cost.
+- **Loader** (`recordleak/train/loader.py`). Reads every window once, in a fixed order. A seed sets initialization and the order of windows *within* spacing segments (D-019). The loader resumes from the step index alone: the batch for step *s* is a pure function of the seed and *s*.
+  - **Segments.** Segment *k* of *r* over windows [start, end) is [start + ⌊k·L/r⌋, start + ⌊(k+1)·L/r⌋), with L = end − start. Placement and the loader share this one definition (`segment_bounds`). For power-of-two levels, finer segments nest exactly inside coarser ones.
+  - **Shuffle intervals.** The seed permutes windows only within the finest common refinement of every item's segment boundaries, phase windows included. So no occurrence ever leaves its planned segment. The corpus build passes these spans to the loader.
+  - **The order is stable across numpy releases.** Its keys come from PCG64's raw stream, which numpy keeps stable, rather than from `Generator` methods, which it does not. A pinned known-answer test checks this in every environment.
+  - **Windows.** A window of `window_len` tokens gives `window_len − 1` (input, target) positions, so the corpus build sets `window_len` = context + 1. The stream must divide into whole steps, or the loader refuses: a ragged tail would never be read.
 - **`occurrences.parquet`.** Written by the loader as windows are consumed: `run_id, item_id, occurrence_idx, step, window_idx`. Rows are committed in chunks together with each resume checkpoint (below).
 - **`seen_reps`.** The count of an item's rows in `occurrences` up to a given step. **All analysis uses this, never the planned count.** Every occurrence has full context by construction (D-017), so no partial-context count is kept.
 - **Checkpoints** (D-022, D-025, D-027). Two kinds:
@@ -259,16 +263,17 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
     - `recordleak/` (`RL_DURABLE`) holds exactly the copy-off set.
     - `envs/recordleak` holds the conda environment, outside `RL_DURABLE`.
   - **`/home`** (about 50 GB, never purged, shared with other work) holds code only.
-  - **`/scratch`** (about 10 TB, purged each semester) holds working copies: resume checkpoints with optimizer state, intermediate evaluation checkpoints, packed corpora.
+  - **`/scratch`** (about 10 TB, purged each semester) holds working copies: resume checkpoints with optimizer state (`resume.pt`), evaluation checkpoints until the run's copy job, and packed corpora.
   - **Copy job, per run** (`slurm/copy_run.sbatch`). On `short`, after the run's evaluation, it copies to `RL_DURABLE/runs/<run_id>/`, verifying each file by checksum before writing `COPY_VERIFIED`:
     - the final fp16 weights;
+    - every evaluation checkpoint, fp16 weights only (`ckpt/step_*.pt`; D-041);
     - every parquet output of the run, `occurrences` included;
     - the config and manifests.
 
     The copy list is `slurm/copy_list.txt`; every entry must match at least one file.
   - **Copied once, when built:** the canary set and its manifest (written straight to `RL_DURABLE/canaries/`), and each corpus's `placements.parquet` and manifest (`RL_DURABLE/corpora/`). Packed corpora are not copied: they are rebuilt from config and checked against `corpora.sha256`.
-  - **Copy-off to the laptop** (D-033), by 2026-11-30:
-    - `slurm/copyoff_manifest.sbatch` writes `MANIFEST.sha256` over everything in `RL_DURABLE`. It refuses if a resume checkpoint, intermediate checkpoint or packed corpus is found there.
+  - **Copy-off to the laptop** (D-033, D-039), on 2026-12-06, straight after compute ends:
+    - `slurm/copyoff_manifest.sbatch` writes `MANIFEST.sha256` over everything in `RL_DURABLE`. It refuses if a resume checkpoint or packed corpus is found there.
     - `scripts/pull_copyoff.sh` pulls through `xfer.discovery.neu.edu` and verifies by checksum. A missing, extra or changed file fails.
 
 ---
@@ -404,6 +409,7 @@ These are properties of the design, stated here so they are not first discovered
 - **L-18. The `late` phase window overlaps learning-rate decay.** Its canaries carry a learning-rate confound that `early` and `middle` do not, so `late` is descriptive only (D-025).
 - **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2).
 - **L-20. Pretraining only.** Every model is trained from scratch, so no claim is made about memorization during fine-tuning of a pretrained model. That is a separate regime with its own priors (proposal §4).
+- **L-21. Unknowns 3 and 4 are only partly answered.** The dedup training run (R7) and the tokenizer run (R8) were dropped (D-038). Deduplication is assessed by what the filter removes from sibling records, not by whether a deduplicated corpus memorizes less. Tokenization is not varied.
 
 ---
 
@@ -431,9 +437,9 @@ None.
 
 ## 10. Where this file supersedes the proposal
 
-Checked against proposal revision 3. The rev 1 and rev 2 list is in this file's history at commit `19fdf15`. Items marked † are among those the proposal author has said will be patched.
+Checked against proposal revision 4. The rev 1 and rev 2 list is in this file's history at commit `19fdf15`. Items marked † are among those the proposal author has said will be patched.
 
-| Proposal (rev 3) | This design |
+| Proposal (rev 4) | This design |
 |---|---|
 | Unknown 9: "reports its total memorized bits against 3.6 × parameters" † | Bits stored about canaries, alongside the capacity estimate (D-023A) |
 | Unknown 9: "the grokking transition appears as a decline" † | A decline is consistent with it, with forgetting as the competing explanation (D-023B); separated by the phase arm (D-025), with the gap comparison as corroboration |
@@ -443,5 +449,6 @@ Checked against proposal revision 3. The rev 1 and rev 2 list is in this file's 
 | §5, §8, appendix: twins "never inserted" | Each side's blocks are inserted in the other corpus; "unexposed" is relative to a corpus (D-020) |
 | §5: repetition ladder 1 to 128 | Plus insurance levels 256 and 512 (D-021) |
 | §7: "scored exhaustively at six digits"; onset at "fixed log-spaced intervals" | Pruned exact exposure at 4 checkpoints, sampled elsewhere; log-spaced then linear checkpoints (D-022) |
-| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-20; L-11 retired (§8) |
+| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-21; L-11 retired (§8) |
 | No phase arm; no learning-rate schedule stated | Phase arm and warmup–stable–decay schedule (D-025) |
+| Unknowns 3 and 4: "deferred; one run", promoted if time allows; §11 result 1, "the deduplication result" † | Both runs dropped. Unknown 3 is answered by the filter analysis only, so §11's first result is what the filter removes from sibling records, not whether a deduplicated corpus memorizes less (D-038, L-21) |

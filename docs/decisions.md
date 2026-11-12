@@ -13,6 +13,96 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-041 · 2026-11-12 · Every evaluation checkpoint is copied to durable storage and off to the laptop
+
+Supersedes D-033's "left behind" list for evaluation checkpoints. Resume checkpoints and packed corpora are still left behind.
+
+**Decision.**
+- **What is copied.** `copy_run.sbatch` copies every evaluation checkpoint (fp16 weights only, `ckpt/step_*.pt`) to `RL_DURABLE/runs/<run_id>/`, beside the final weights. The 12-06 copy-off then takes them to the laptop.
+- **What is still left behind.** Resume checkpoints (`resume.pt`, with optimizer state) and packed corpora stay on `/scratch`.
+- **This applies unconditionally,** not only when exposure slips.
+
+**Size, arithmetic only.** About 28 log-spaced and linear checkpoints per run plus up to 6 phase checkpoints, at about 92 MB each: roughly 15 to 19 GB for six runs. That fits in the 1 TB course allocation and, per the user, on the laptop. The transfer time through `xfer` has not been measured.
+
+**Alternatives considered.**
+- Copying them only if exposure slips past 12-05. By then, the copy would be a decision made under deadline pressure on top of a failure.
+- Leaving them behind, as D-033 did.
+
+**Reasoning.**
+- **Exposure.** Without these checkpoints, a December fallback for exposure could only ever cover the final checkpoint.
+- **More than exposure depends on them.** Any evaluation bug found in December could otherwise be fixed only at the final checkpoint. Bits stored at an intermediate step needs both runs of a pair at that step (D-020).
+- **The cost is small and paid once.** It is about 92 MB per checkpoint, and nothing else in the design changes.
+- **What it does not buy.** No Explorer time after 12-05. Exposure in December would run on the laptop, at a speed nobody has measured. Exposure on Explorer by 12-05 stays the plan, and the laptop is the last resort.
+
+**Driven by.** User (2026-11-12), who asked for a decision either way on copying intermediate checkpoints as the exposure fallback's fallback.
+
+---
+
+## D-040 · 2026-11-12 · Tripwire on 2026-11-19; exposure built benchmark-first, with a fallback fixed on 2026-11-30
+
+**Decision.**
+- **Tripwire.** If R0 has not produced its one number by 2026-11-19, both cuts are applied at once, without further discussion: the frequency arm goes, and the core drops to 2 × {A, B}. The rule is mechanical on purpose. "Cut the second only if still needed" would depend on a throughput figure that will not exist on 11-19. The number is the extraction rate, exposed against unexposed, end to end on real data.
+- **Exposure is built benchmark-first.** The pruned digit-tree search is written on its own and benchmarked (BM) on an untrained core-size model with the full canary count, as D-022 specified. Only then is the rest of exposure built on it.
+- **Exposure fallback, decided on 2026-11-30.** If exposure is not working by then, the results rest on extraction, bits stored, role loss and the per-field results. Exposure is reported at the final checkpoint only, or not at all, and the omission is stated as a limitation.
+- **Evaluation never waits on exposure.** Exposure is a separate pass that fills the exposure columns. Extraction, role loss, bits stored and validation loss are written without it.
+- **Where exposure can run.** Intermediate evaluation checkpoints stay on `/scratch` and are not copied off (D-033). So any exposure at earlier checkpoints has to be computed on Explorer by 2026-12-05.
+
+**Alternatives considered.** Milestone dates with no off-track condition, which is how R0 slipped from 11-06 unnoticed. Building exposure inside the evaluation harness and finding out late whether it works.
+
+**Reasoning.**
+- **The tripwire tests the pipeline end to end, not whether one piece is finished.** 11-19 falls after step 3 of the build order (D-039).
+- **Exposure is the one component where a mistake means re-running evaluation, not just waiting.** That makes it the schedule risk.
+- **Correction to a premise (2026-11-12).** The risk is engineering, not compute. D-022's figure of about five times the training compute was for exhaustive search at all 28 checkpoints, which the design had already ruled out. At the 4 planned exact-exposure checkpoints, even exhaustive search comes to less than the training compute. Both figures are arithmetic from the budget, not measurements.
+- **Fallback.** The fallback results in proposal §11 rest on extraction, loss and bits stored. None of them needs exact exposure.
+
+**Driven by.** User (2026-11-12), after R0 and P1 missed their dates.
+
+---
+
+## D-039 · 2026-11-12 · Compute ends 2026-12-05; copy-off 12-06; analysis and writeup 12-06 to 12-16
+
+Supersedes D-035's dates and D-033's copy-off date. Amends D-037's threshold date.
+
+**Decision.**
+- **Compute ends on 2026-12-05.** Every run is trained, evaluated and copied to durable storage by then. 12-01 stays a maintenance blackout.
+- **Copy-off to the laptop on 2026-12-06,** straight after compute ends, verified by checksum. The laptop copy is the authoritative one.
+- **Analysis and writeup run from 2026-12-06 to 12-16.** 12-16 is the presentation, the only external date.
+- **The cut order** (frequency arm, then 2 × {A, B}) stays in reserve. It is used only if measured throughput forces it, or if the tripwire fires (D-040).
+- **D-037's threshold now uses 12-05.** Deterministic mode stays on for the core runs only if both batches finish training, evaluation and copies more than a day before 12-05.
+- **Build order.**
+  1. Training.
+  2. The slice corpus.
+  3. Minimal evaluation (greedy extraction).
+  4. R0 with the determinism check, plus the core-size throughput segments.
+  5. The rest of evaluation, starting with BM (D-040).
+
+**Alternatives considered.** Keeping 11-27 and cutting the frequency arm and the third seed now.
+
+**Reasoning.** The 11-27 date was set by the user on 10-30, not by anything external. Moving it buys eight days without touching the experimental design, and cutting science to meet a self-imposed date spends the wrong thing first. The cost is a ten-day analysis window. Most analysis is scripted against a schema that is already fixed. The 12-01 maintenance now falls inside the compute window. Job chains idle around it: an 8-hour job does not start in the 8 hours before.
+
+**Driven by.** User (2026-11-12).
+
+---
+
+## D-038 · 2026-11-12 · R7 (dedup training run) and R8 (BPE tokenizer run) are dropped
+
+Supersedes the R7 and R8 parts of D-035 and their DEFERRED triggers.
+
+**Decision.**
+- **R7 and R8 are dropped.**
+- **Unknown 3** is answered by the dedup filter analysis alone (`dedup_decisions.parquet`, no GPU).
+- **Unknown 4** is not tested, and the secondary tokenizer is not built.
+
+**Alternatives considered.** Deciding on 11-13 as planned.
+
+**Reasoning.** The filter analysis that was to decide R7 needs built corpora, so 11-13 was never reachable. After the slip, batch 2 has no spare slots for either run.
+
+**Consequence.** Proposal §11's first surviving result becomes what the filter removes from sibling records, not whether a deduplicated corpus memorizes less (L-21).
+
+**Driven by.** User (2026-11-12).
+
+---
+
 ## D-037 · 2026-11-10 · R0 determinism check: same class, deterministic mode, compared bit for bit
 
 **Decision.**

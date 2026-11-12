@@ -37,7 +37,7 @@ docs/
   design.md                  living spec: schema, experimental design, known limitations
   decisions.md               dated log of design decisions (append-only, newest first)
   plan.md                    scope, schedule, run matrix, progress log
-third_party/nanoGPT/ †       vendored at a pinned commit; our changes kept as separate commits
+third_party/nanoGPT/         vendored at a pinned commit (VENDORED.md); our changes kept as separate commits
 recordleak/
   canary/                    schema, name generator, near-miss filter, templates, layout, generator CLI
   corpus/ †                  base text, injection, packing

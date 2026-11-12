@@ -17,7 +17,9 @@ Submit everything from the repo root on a login node; nothing here computes on t
    `common.sh` refuses `/home` and `/scratch` for both, and an environment inside `RL_DURABLE`.
 3. `mkdir -p logs && sbatch slurm/env_setup.sbatch` builds the conda env and runs the tests. It
    refuses an existing env. To rebuild after a dependency change, move the old one aside first
-   (`mv $RL_ENV $RL_ENV.old`), and delete it once the new build passes.
+   (`mv /courses/CS6180.202710/students/shinde.b/envs/recordleak{,.old}`), and delete it once the
+   new build passes. `$RL_ENV` and the other `RL_*` names exist only inside jobs, which source
+   `slurm/site.env`; in a login shell, run `source slurm/site.env` from the repo root first.
 4. `sbatch slurm/env_check.sbatch`: A100, bf16, and which GPUs the job sees against which it was
    given. Pinned to `a100@80g` (D-036); rerun after each maintenance window (next 2026-11-03).
    Both classes were measured on 2026-10-30.
@@ -28,7 +30,7 @@ Submit everything from the repo root on a login node; nothing here computes on t
 6. `sbatch slurm/canaries.sbatch configs/slice.toml`.
 7. `seff <jobid>` after each job; record it in the plan's progress log during R0.
 
-## Copy-off (by 2026-11-30)
+## Copy-off (2026-12-06, after compute ends)
 
 1. `sbatch slurm/copyoff_manifest.sbatch` writes `MANIFEST.sha256` in `RL_DURABLE`.
 2. On the laptop: `scripts/pull_copyoff.sh <destination>` pulls through the transfer node and

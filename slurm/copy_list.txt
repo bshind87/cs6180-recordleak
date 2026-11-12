@@ -1,7 +1,8 @@
 # Files copied from $RL_SCRATCH/runs/<run>/ to $RL_DURABLE/runs/<run>/ by copy_run.sbatch (D-030).
 # One glob per line, relative to the run directory. Every line must match at least one file.
-# To keep more evaluation checkpoints durably, add them here (for example exposure checkpoints).
 final_fp16.pt
+# Every evaluation checkpoint, fp16 weights only (D-041). Resume checkpoints (resume.pt) stay on scratch.
+ckpt/step_*.pt
 config.toml
 *.json
 outputs/*.parquet
