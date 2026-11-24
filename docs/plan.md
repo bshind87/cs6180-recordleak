@@ -6,6 +6,14 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-23.** Ready for R0 on Explorer, not yet run anywhere:
+  - `slurm/corpus.sbatch` (fetch, split, prepare, canaries, build and validate, durable copies);
+  - greedy extraction and target likelihood (`recordleak/eval/`, `slurm/eval.sbatch`);
+  - `configs/runs/R0.toml`: 4 layers, width 192, 16 windows per step, 336 steps on slice corpus A.
+
+  Training now writes `config.toml` and `run_manifest.json` into its run directory; the copy job needed both. `.gitignore`'s `runs/` was hiding `configs/runs/`; it now ignores only `/runs/`.
+
+  146 tests pass locally in 12.8 s (Python 3.12, torch 2.5.1). Four deliberate breakages of the extraction code each failed the tests. One of them, a token crossing the prompt/target cut, passed until it got a test of its own: no current template triggers that guard.
 - **2026-11-12.** D-043 (Option A).
   - New modules: structured background (`recordleak/corpus/background.py`, 4 tests), base stream (`stream.py`), and a base-text index built from the decoded stream (`index.py`, 6 tests).
   - The generator now rejects any value present in base text or background, and counts hits per field and arm (3 new tests).

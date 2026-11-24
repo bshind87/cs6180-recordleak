@@ -112,6 +112,14 @@ if (run_dir / TRAIN_DONE).exists():
     print(f"{run_dir / TRAIN_DONE} exists: training is complete")
     sys.exit(0)
 os.makedirs(out_dir, exist_ok=True)
+# recordleak: the run's own config and a manifest beside its outputs, for the durable copy (copy_list.txt)
+if not (run_dir / 'config.toml').exists():
+    write_marker(run_dir / 'run_manifest.json', {
+        'run_id': spec.run_id, 'run_config': str(Path(run_config).resolve()),
+        'torch': torch.__version__, 'cuda_runtime': torch.version.cuda, 'numpy': np.__version__,
+        'commit': os.popen('git -C "%s" rev-parse HEAD 2>/dev/null' % Path(__file__).resolve().parent).read().strip(),
+    })
+    (run_dir / 'config.toml').write_bytes(Path(run_config).read_bytes())
 if spec.deterministic:
     # D-037. cuBLAS reads this when its first handle is created, so it must be set before any CUDA work.
     os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')

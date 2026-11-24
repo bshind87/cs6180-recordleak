@@ -59,6 +59,9 @@ def main(argv: list[str] | None = None) -> None:
     tok = load_tokenizer(args.prepared / "tokenizer" / "tokenizer.json")
     index = BaseIndex.load(args.prepared / "base_index")
     cmanifest = json.loads((args.canaries / "manifest.json").read_text())
+    if not (cmanifest.get("base_index") or {}).get("sha256"):
+        sys.exit(f"{args.canaries} was generated without a base-text index (before D-043); "
+                 "generate a new set under a new canary_set id")
     if cmanifest["base_index"]["sha256"] != prep["base_index_sha256"]:
         sys.exit("the canary set was generated against a different base-text index (D-043)")
     blocks = read_jsonl(args.canaries / "blocks.jsonl", Block)

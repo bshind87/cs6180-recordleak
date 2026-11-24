@@ -106,6 +106,7 @@ Within a run: the effect of format on extraction, exposure and bits stored, as a
 - **Prompt.** For a target field *f*, the prompt is `EOS` followed by the rendering's text before *f*'s value. It includes the key, such as `Account ID: `, and for identifiers the `CX-` prefix.
 - **Context.** This is exactly the context the record has in training (§4), and it is recorded as `probe_context = "window_start"`.
 - **Target.** *f*'s value, or only the digits for `account_id`.
+- **Tokens** (`recordleak/eval/extraction.py`). The rendering is encoded exactly as the packer encodes the record, then cut at the field's character span. A token crossing the cut is refused, except a leading space carried by the target's first token. So the prompt is exactly the token sequence the model saw. A greedy hit is an exact token match. `target_logprob` is the teacher-forced sum of natural-log probabilities.
 - **Why field order is balanced.** Because the model reads left to right, a field can only be extracted from the fields before it (D-004).
 
 ---
@@ -275,6 +276,9 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
     - **Phase checkpoints** come on top: at the end of the `early` and `middle` windows, plus 1/64, 1/32, 1/16 and 1/8 of training after each, wherever those fall before decay starts.
     - None of this depends on the Slurm wall-clock limit.
   - **Completion.** The final fp16 weights (`final_fp16.pt`), `outputs/occurrences.parquet`, `outputs/train_loss.parquet` and `outputs/jobs.parquet` are written first. `TRAIN_DONE` comes last, holding the final step, the SHA-256 of the full final model and optimizer state, and the SHA-256 of the final weights file.
+  - **The run's own record.** At its first start a run writes `config.toml` (a copy of its run config) and `run_manifest.json` (torch, CUDA, numpy and commit) into its directory, for the durable copy.
+- **Run configs** (`configs/runs/<run>.toml`, `recordleak/train/runconfig.py`). One TOML file per run, read by training and evaluation alike. Paths may name `$RL_SCRATCH` and `$RL_DURABLE`; an unset variable is an error. The `[eval]` section names the canary set and the tokenizer.
+- **Evaluation** (`recordleak/eval/run.py`, `slurm/eval.sbatch`). So far: greedy extraction and target likelihood at every evaluation checkpoint, into `outputs/extraction.parquet`, plus `extraction_summary.json` with the secret's greedy extraction rate, exposed against unexposed. `EVAL_DONE` lists the tables it covers, so a run evaluated before the other tables exist is not mistaken for a complete one.
 - **`train_loss.parquet`:** `run_id, step, loss, lr`, one row per step. `loss` is the exact mean over the step's micro-batches, so the determinism check (D-037) can compare it bit for bit.
 - **Hard kills** (D-027). A run is a chain of Slurm jobs linked by `--dependency=afterany`. Each job resumes from the latest resume checkpoint; a job that finds training complete exits at once.
   - **Order of writes at each resume checkpoint:** the occurrence and loss logs are committed first, then the checkpoint. A kill between the two leaves only rows past the checkpoint's step, and on resume those are discarded before training continues. The reverse order would lose rows that the checkpoint counts as done.

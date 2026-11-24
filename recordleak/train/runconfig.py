@@ -54,6 +54,8 @@ class RunSpec:
     deterministic: bool = True
     resume_every_minutes: float = 30.0
     resume_every_steps: int = 0  # tests only: checkpoint every N steps instead of by wall clock
+    canaries: Path | None = None  # [eval]: the canary set evaluation reads
+    tokenizer: Path | None = None  # [eval]: tokenizer.json of the prepared base
     extra: dict = field(default_factory=dict)
 
     @property
@@ -79,7 +81,7 @@ class RunSpec:
         }
 
 
-SECTIONS = ("run", "data", "model", "optim", "system", "checkpoints")
+SECTIONS = ("run", "data", "model", "optim", "system", "checkpoints", "eval")
 
 
 def load_run(path: str | os.PathLike) -> RunSpec:
@@ -93,8 +95,13 @@ def load_run(path: str | os.PathLike) -> RunSpec:
     unknown = set(flat) - names
     if unknown:
         raise ValueError(f"{path}: unknown keys {sorted(unknown)}")
-    for key in ("run_dir", "tokens", "placements", "spans"):
-        flat[key] = (path.parent / os.path.expandvars(flat[key])).resolve()
+    for key in ("run_dir", "tokens", "placements", "spans", "canaries", "tokenizer"):
+        if key not in flat:
+            continue
+        expanded = os.path.expandvars(flat[key])
+        if "$" in expanded:
+            raise ValueError(f"{path}: {key} = {flat[key]!r} names an unset environment variable")
+        flat[key] = (path.parent / expanded).resolve()
     flat["eval_steps"] = tuple(sorted(set(flat.get("eval_steps", ()))))
     spec = RunSpec(**flat)
     if spec.precision not in ("bf16", "fp16", "fp32"):

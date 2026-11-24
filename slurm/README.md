@@ -27,8 +27,28 @@ Submit everything from the repo root on a login node; nothing here computes on t
    the lists (not the raw downloads):
    `rsync -av data/blocklists/{names.txt,places.txt,sources.json} shinde.b@xfer.discovery.neu.edu:/courses/CS6180.202710/students/shinde.b/recordleak/blocklists/`
    `canaries.sbatch` refuses until `sources.json` says `"complete": true`.
-6. `sbatch slurm/canaries.sbatch configs/slice.toml`.
-7. `seff <jobid>` after each job; record it in the plan's progress log during R0.
+6. `seff <jobid>` after each job; record it in the plan's progress log during R0.
+
+## R0: the slice end to end
+
+Run `conda deactivate` first, then sync the repo (step 1) and `sbatch slurm/tests.sbatch`; check it passes.
+
+1. `sbatch --mem=8G --time=01:00:00 slurm/corpus.sbatch slice`. This runs the whole chain on a CPU
+   node: fetch, split, prepare, the canary set, then corpora A and B with the invariant tests. The
+   build fails if any invariant test fails. Durable copies of the placements and manifests go to
+   `RL_DURABLE/corpora/slice-v1`. Each step is skipped if its manifest exists, so a rerun resumes.
+   - If an earlier `canaries.sbatch` run already wrote `RL_DURABLE/canaries/slice-v1`, it predates
+     D-043 and the build refuses it. Give `configs/slice.toml` a new `canary_set` id (and the
+     `[eval] canaries` path in `configs/runs/R0.toml` the same).
+2. `slurm/topup.sh R0`, check the plan, then `slurm/topup.sh --submit R0`. That submits training
+   (`train.sbatch R0`, config `configs/runs/R0.toml`). It is run again after `TRAIN_DONE` for
+   `eval.sbatch R0`, and after `EVAL_DONE` for the copy job.
+3. The number: `$RL_SCRATCH/runs/R0/extraction_summary.json`, the greedy extraction rate of the
+   secret for exposed against unexposed canaries at each checkpoint. Copy it into the plan's
+   progress log.
+
+`canaries.sbatch` still works for generating a canary set on its own; it needs the base-index directory
+from a prepared base as its second argument.
 
 ## Copy-off (2026-12-06, after compute ends)
 
@@ -55,4 +75,5 @@ also checks the pinned order before reading a window.
 
 ## Not yet written
 
-`eval.sbatch`, benchmark and pilot jobs. They wait for the evaluation entry points.
+The exposure-search benchmark (BM), the pilot (P1), sampled extraction, exposure, role loss, bits
+stored and validation loss. `eval.sbatch` covers greedy extraction and target likelihood only.

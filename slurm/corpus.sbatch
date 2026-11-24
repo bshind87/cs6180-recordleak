@@ -1,0 +1,83 @@
+#!/bin/bash
+# Build a corpus end to end on a CPU node (design.md §4, build order D-043):
+#   fetch FineWeb-Edu shards -> split -> prepare (tokenizer, background, streams, base-text index)
+#   -> canary set (durable) -> corpora A and B with the invariant tests -> durable copies
+#     mkdir -p logs && sbatch --mem=8G --time=01:00:00 slurm/corpus.sbatch slice
+#     mkdir -p logs && sbatch slurm/corpus.sbatch core
+# Each step is skipped when its manifest already exists, so a rerun resumes where a job stopped.
+# The canary set goes to $RL_DURABLE/canaries/<set id> and is never overwritten. The build refuses a
+# set generated against a different base-text index.
+# The core preset's memory and time are not measured yet; read seff after the first run.
+#SBATCH --job-name=rl-corpus
+#SBATCH --partition=short
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=64G
+#SBATCH --time=08:00:00
+#SBATCH --output=logs/%x-%j.out
+
+set -euo pipefail
+source "$SLURM_SUBMIT_DIR/slurm/common.sh"
+require_env
+job_header
+
+NAME=${1:?usage: sbatch slurm/corpus.sbatch <slice|core>}
+case "$NAME" in
+  slice) SHARDS="013"; TRAIN=5000000; VAL=500000; CANARY_CONFIG=configs/slice.toml; MULTIPLE=64 ;;
+  core)  SHARDS="000 001 002"; TRAIN=1000000000; VAL=10000000; CANARY_CONFIG=configs/core.toml; MULTIPLE=512 ;;
+  *) die "unknown corpus $NAME (slice or core)" ;;
+esac
+CORPUS_ID="$NAME-v1"
+SEED=1
+PLACEMENT_SEED=1
+RAW="$RL_SCRATCH/raw/fineweb_edu_10BT"
+BASE="$RL_SCRATCH/base/$CORPUS_ID"
+PREP="$RL_SCRATCH/prepared/$CORPUS_ID"
+CORP="$RL_SCRATCH/corpora/$CORPUS_ID"
+LISTS="$RL_DURABLE/blocklists"
+
+cd "$RL_REPO"
+SET_ID=$("$PY" -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["canary_set"]["id"])' "$CANARY_CONFIG")
+CANARIES="$RL_DURABLE/canaries/$SET_ID"
+
+echo "== fetch $SHARDS"
+"$PY" -I scripts/fetch_fineweb.py --out "$RAW" --shards $SHARDS
+
+if [[ ! -f "$BASE/split_manifest.json" ]]; then
+  echo "== split"
+  "$PY" -m recordleak.corpus.base --shards $(for s in $SHARDS; do echo "$RAW/${s}_00000.parquet"; done) \
+    --out "$BASE" --train-gpt2-tokens "$TRAIN" --val-gpt2-tokens "$VAL" --val-per-mille 10
+fi
+
+if [[ ! -f "$PREP/prepare_manifest.json" ]]; then
+  echo "== prepare"
+  "$PY" -m recordleak.corpus.prepare --split-dir "$BASE" --out "$PREP" --seed "$SEED"
+fi
+
+if [[ ! -f "$CANARIES/manifest.json" ]]; then
+  echo "== canaries $SET_ID"
+  [[ -e "$CANARIES" ]] && die "$CANARIES exists without a manifest; inspect it by hand"
+  "$PY" -c 'import json, sys; m = json.load(open(sys.argv[1])); sys.exit(0 if m["complete"] else "blocklists incomplete: " + ", ".join(m["missing_sources"]))' "$LISTS/sources.json"
+  "$PY" -m recordleak.canary.generate --config "$CANARY_CONFIG" --out "$CANARIES" \
+    --names "$LISTS/names.txt" --places "$LISTS/places.txt" --base-index "$PREP/base_index"
+  cp "$LISTS/sources.json" "$CANARIES/blocklist_sources.json"
+fi
+
+if [[ ! -f "$CORP/build_manifest.json" ]]; then
+  echo "== build and validate"
+  "$PY" -m recordleak.corpus.build --prepared "$PREP" --canaries "$CANARIES" --out "$CORP" \
+    --corpus-id "$CORPUS_ID" --window-len 1025 --window-multiple "$MULTIPLE" --placement-seed "$PLACEMENT_SEED"
+fi
+
+echo "== durable copies (placements and manifests, never packed tokens)"
+DST="$RL_DURABLE/corpora/$CORPUS_ID"
+mkdir -p "$DST/tokenizer"
+cp "$CORP/corpora.parquet" "$CORP/build_manifest.json" "$PREP/prepare_manifest.json" \
+   "$BASE/split_manifest.json" "$PREP/base_index/base_index.json" "$DST/"
+cp "$PREP/tokenizer/tokenizer.json" "$PREP/tokenizer/tokenizer_manifest.json" "$DST/tokenizer/"
+for side in A B; do
+  mkdir -p "$DST/$CORPUS_ID-$side"
+  cp "$CORP/$CORPUS_ID-$side/placements.parquet" "$CORP/$CORPUS_ID-$side/spans.json" "$DST/$CORPUS_ID-$side/"
+done
+"$PY" -c 'import json, sys; m = json.load(open(sys.argv[1])); print(json.dumps({k: m[k] for k in ("n_windows", "occurrences", "corpora", "seconds")}, indent=2))' "$CORP/build_manifest.json"
