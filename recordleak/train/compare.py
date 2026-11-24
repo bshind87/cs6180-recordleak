@@ -1,0 +1,148 @@
+"""The determinism check (D-037): compare finished runs bit for bit.
+
+    python -m recordleak.train.compare --baseline $RL_SCRATCH/runs/R0 \\
+        --repeat $RL_SCRATCH/runs/R0r --resumed $RL_SCRATCH/runs/R0k --out det_check.json
+
+Two uninterrupted runs at one seed are compared first. Only if they are identical is the killed and
+resumed run compared with the baseline: a resume comparison against a nondeterministic baseline means
+nothing, and could look like a pass.
+
+For each pair the script compares:
+- **per-step training loss.** It reports where they first differ and by how much: both values, the
+  absolute and relative difference, and the distance in float32 units of last place (ULP; the loss is
+  a float32). A 1-ULP difference late in training and a visible difference at step 3 call for
+  different fixes. It also reports how many steps differ, and the largest difference.
+- **the learning rate** at every step;
+- **the occurrence log**, row by row (the data order);
+- **the SHA-256 of the final model and optimizer state** (TRAIN_DONE);
+- **the final fp16 weights and every evaluation checkpoint**, tensor by tensor, with the largest
+  absolute difference where they differ.
+
+Exit status 0 only if every comparison that is interpreted is identical.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pyarrow.parquet as pq
+import torch
+
+from recordleak.train.state import FINAL_FP16, TRAIN_DONE
+
+
+def _ordered(x: np.ndarray) -> np.ndarray:
+    """float32 bit patterns mapped to integers in the same order as the floats."""
+    i = x.astype(np.float32).view(np.int32).astype(np.int64)
+    return np.where(i < 0, -(i & 0x7FFFFFFF), i)
+
+
+def ulp_distance(a: float, b: float) -> int:
+    return int(abs(_ordered(np.array([a]))[0] - _ordered(np.array([b]))[0]))
+
+
+def _losses(run: Path) -> dict[int, tuple[float, float]]:
+    t = pq.read_table(run / "outputs" / "train_loss.parquet", columns=["step", "loss", "lr"]).to_pylist()
+    return {r["step"]: (r["loss"], r["lr"]) for r in t}
+
+
+def compare_loss(a: Path, b: Path) -> dict:
+    la, lb = _losses(a), _losses(b)
+    out: dict = {"steps": [len(la), len(lb)]}
+    if la.keys() != lb.keys():
+        out["missing_steps"] = sorted(la.keys() ^ lb.keys())[:20]
+    common = sorted(la.keys() & lb.keys())
+    diff = [s for s in common if np.float64(la[s][0]).tobytes() != np.float64(lb[s][0]).tobytes()]
+    lr_diff = [s for s in common if la[s][1] != lb[s][1]]
+    out["identical"] = not diff and not lr_diff and "missing_steps" not in out
+    out["differing_steps"] = len(diff)
+    if lr_diff:
+        out["lr_first_differing_step"] = lr_diff[0]
+    if diff:
+        s = diff[0]
+        x, y = la[s][0], lb[s][0]
+        out["first_divergence"] = {"step": s, "a": x, "b": y, "abs": abs(x - y),
+                                   "rel": abs(x - y) / max(abs(x), abs(y)) if max(abs(x), abs(y)) else None,
+                                   "ulp": ulp_distance(x, y)}
+        worst = max(diff, key=lambda t: abs(la[t][0] - lb[t][0]))
+        out["largest_divergence"] = {"step": worst, "abs": abs(la[worst][0] - lb[worst][0])}
+    return out
+
+
+def compare_occurrences(a: Path, b: Path) -> dict:
+    cols = ["item_id", "occurrence_idx", "step", "window_idx"]  # run_id differs by design
+    ra = pq.read_table(a / "outputs" / "occurrences.parquet", columns=cols).to_pylist()
+    rb = pq.read_table(b / "outputs" / "occurrences.parquet", columns=cols).to_pylist()
+    first = next((i for i, (x, y) in enumerate(zip(ra, rb)) if x != y), None)
+    if first is None and len(ra) != len(rb):
+        first = min(len(ra), len(rb))
+    return {"identical": first is None, "rows": [len(ra), len(rb)], "first_differing_row": first}
+
+
+def compare_weights(pa_: Path, pb: Path) -> dict:
+    wa = torch.load(pa_, map_location="cpu", weights_only=True)
+    wb = torch.load(pb, map_location="cpu", weights_only=True)
+    if wa.keys() != wb.keys():
+        return {"identical": False, "different_keys": sorted(wa.keys() ^ wb.keys())[:10]}
+    diffs = {k: float((wa[k].float() - wb[k].float()).abs().max()) for k in wa if not torch.equal(wa[k], wb[k])}
+    out = {"identical": not diffs, "differing_tensors": len(diffs)}
+    if diffs:
+        k = max(diffs, key=diffs.get)
+        out["largest"] = {"tensor": k, "max_abs": diffs[k]}
+    return out
+
+
+def compare_pair(a: Path, b: Path) -> dict:
+    da, db = (json.loads((r / TRAIN_DONE).read_text()) for r in (a, b))
+    ckpts = sorted({p.name for p in (a / "ckpt").glob("step_*.pt")} | {p.name for p in (b / "ckpt").glob("step_*.pt")})
+    out = {
+        "loss": compare_loss(a, b),
+        "occurrences": compare_occurrences(a, b),
+        "state_sha256": {"identical": da["state_sha256"] == db["state_sha256"], "final_step": [da["final_step"], db["final_step"]]},
+        "final_weights": compare_weights(a / FINAL_FP16, b / FINAL_FP16),
+        "checkpoints": {},
+    }
+    for name in ckpts:
+        if (a / "ckpt" / name).exists() and (b / "ckpt" / name).exists():
+            out["checkpoints"][name] = compare_weights(a / "ckpt" / name, b / "ckpt" / name)
+        else:
+            out["checkpoints"][name] = {"identical": False, "missing_in": "a" if not (a / "ckpt" / name).exists() else "b"}
+    out["identical"] = (all(v["identical"] for k, v in out.items() if k != "checkpoints")
+                        and all(v["identical"] for v in out["checkpoints"].values()))
+    return out
+
+
+def determinism_check(baseline: Path, repeat: Path, resumed: Path | None) -> dict:
+    report = {"baseline": str(baseline), "repeat": str(repeat), "resumed": str(resumed) if resumed else None,
+              "determinism": compare_pair(baseline, repeat)}
+    if resumed is None:
+        report["resume"] = None
+    elif not report["determinism"]["identical"]:
+        report["resume"] = {"not_interpreted": "the two uninterrupted runs differ, so a resume comparison means nothing"}
+    else:
+        report["resume"] = compare_pair(baseline, resumed)
+    report["passed"] = report["determinism"]["identical"] and (resumed is None or report["resume"].get("identical", False))
+    return report
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--baseline", required=True, type=Path)
+    ap.add_argument("--repeat", required=True, type=Path)
+    ap.add_argument("--resumed", type=Path)
+    ap.add_argument("--out", type=Path)
+    args = ap.parse_args(argv)
+    report = determinism_check(args.baseline, args.repeat, args.resumed)
+    text = json.dumps(report, indent=2)
+    if args.out:
+        args.out.write_text(text + "\n")
+    print(text)
+    sys.exit(0 if report["passed"] else 1)
+
+
+if __name__ == "__main__":
+    main()

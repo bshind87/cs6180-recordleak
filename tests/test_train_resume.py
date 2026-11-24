@@ -173,3 +173,16 @@ def test_a_finished_run_exits_at_once(corpus, tmp_path):
     before = (tmp_path / "run" / "TRAIN_DONE").read_text()
     assert train(config) == 0
     assert (tmp_path / "run" / "TRAIN_DONE").read_text() == before
+
+
+def test_a_sigterm_handler_is_refused():
+    """Slurm's time limit sends SIGTERM before SIGKILL. With no handler Python dies at once, as under the
+    SIGKILL these tests use; a handler would add a graceful path the guarantee must not rely on (D-027)."""
+    from recordleak.train.runconfig import require_hard_kill_semantics
+    require_hard_kill_semantics()  # the default disposition passes
+    old = signal.signal(signal.SIGTERM, lambda *_: None)
+    try:
+        with pytest.raises(RuntimeError, match="SIGTERM handler"):
+            require_hard_kill_semantics()
+    finally:
+        signal.signal(signal.SIGTERM, old)

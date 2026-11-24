@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import time
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -129,3 +130,20 @@ def test_kill_point(point: str, step: int) -> None:
     want = os.environ.get("RL_TEST_KILL")
     if want and want == f"{step}:{point}":
         os.kill(os.getpid(), signal.SIGKILL)
+
+
+def test_step_delay() -> None:
+    """Determinism check only (D-037). RL_TEST_STEP_SLEEP_S=<seconds> sleeps after every step, so a short
+    run outlasts its Slurm time limit and is killed by it mid-run, at a point nobody chose. Sleeping
+    changes no number the run computes."""
+    delay = os.environ.get("RL_TEST_STEP_SLEEP_S")
+    if delay:
+        time.sleep(float(delay))
+
+
+def require_hard_kill_semantics() -> None:
+    """Slurm ends a job at its time limit with SIGTERM, then SIGKILL. With no SIGTERM handler, Python
+    dies at once with no cleanup, as under SIGKILL, which is what the resume tests check. A handler
+    would add a graceful path the guarantee must not depend on (D-027), so its presence is an error."""
+    if signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL:
+        raise RuntimeError("a SIGTERM handler is installed; resume must not depend on a graceful stop")

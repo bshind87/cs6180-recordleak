@@ -1,0 +1,46 @@
+# R0r: the determinism check's repeat (D-037). Identical to R0 except run_id and run_dir.
+# R0: the vertical slice end to end (plan.md run matrix), one epoch of slice corpus A.
+# About 5M parameters, arithmetic: embedding 16,384 x 192 = 3.1M (tied with the output layer),
+# 4 layers x 12 x 192^2 = 1.8M. One step reads 16 windows: 5,376 windows / 16 = 336 steps.
+# Built by `sbatch slurm/corpus.sbatch slice`; trained by train.sbatch R0; evaluated by eval.sbatch R0.
+
+[run]
+run_id = "R0r"
+run_dir = "$RL_SCRATCH/runs/R0r"
+seed = 1
+data_order_seed = 1
+
+[data]
+tokens = "$RL_SCRATCH/corpora/slice-v1/slice-v1-A/tokens_train.bin"
+window_len = 1025
+pad_id = 1
+placements = "$RL_SCRATCH/corpora/slice-v1/slice-v1-A/placements.parquet"
+spans = "$RL_SCRATCH/corpora/slice-v1/slice-v1-A/spans.json"
+
+[model]
+n_layer = 4
+n_head = 6
+n_embd = 192
+vocab_size = 16384
+
+[optim]
+learning_rate = 1e-3
+min_lr = 1e-4
+warmup_frac = 0.02
+decay_start_frac = 0.8
+batch_size = 16
+gradient_accumulation_steps = 1
+
+[system]
+device = "cuda"
+precision = "bf16"
+compile = false
+deterministic = true
+
+[checkpoints]
+resume_every_minutes = 30
+eval_steps = [21, 42, 84, 168, 336]
+
+[eval]
+canaries = "$RL_DURABLE/canaries/slice-v1"
+tokenizer = "$RL_SCRATCH/prepared/slice-v1/tokenizer/tokenizer.json"

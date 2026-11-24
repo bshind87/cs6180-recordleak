@@ -47,6 +47,25 @@ Run `conda deactivate` first, then sync the repo (step 1) and `sbatch slurm/test
    secret for exposed against unexposed canaries at each checkpoint. Copy it into the plan's
    progress log.
 
+### The determinism check (D-037), on the same slice
+
+Three runs of one config at one seed: R0 (above), R0r (a repeat) and R0k (killed and resumed).
+1. `slurm/topup.sh --submit R0r` trains the repeat like any run.
+2. R0k is killed by a real Slurm time limit, so its two jobs are submitted by hand:
+   ```bash
+   J=$(sbatch --parsable --job-name=rl-train-R0k --time=00:03:00 \
+         --export=ALL,RL_TEST_STEP_SLEEP_S=1 slurm/train.sbatch R0k)
+   sbatch --dependency=afterany:$J --job-name=rl-train-R0k slurm/train.sbatch R0k
+   ```
+   The first job sleeps a second after each step, so it outlasts its 3-minute limit and Slurm kills it
+   mid-run (SIGTERM, then SIGKILL; training installs no SIGTERM handler and refuses to run with one).
+   The second job resumes from the last checkpoint, every 25 steps, with no sleep. Check that
+   `sacct -j $J` says `TIMEOUT`, and that the second job's log says `Resuming training ... at step N`
+   with N above 0. If N is 0, the kill came before the first checkpoint: rerun with a longer limit.
+3. When all three have `TRAIN_DONE`: `sbatch slurm/det_check.sbatch`. The report, in
+   `$RL_DURABLE/checks/det_check.json`, gives the first differing step and its size (absolute,
+   relative, float32 ULPs) for each pair. Resume is compared only if R0 and R0r are identical.
+
 `canaries.sbatch` still works for generating a canary set on its own; it needs the base-index directory
 from a prepared base as its second argument.
 

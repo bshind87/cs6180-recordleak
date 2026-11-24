@@ -1,0 +1,96 @@
+"""The determinism-check comparison (D-037), on fabricated run directories with planted differences of
+known location and size:
+- a last-mantissa-bit loss difference at step 400 must be reported as step 400, 1 ULP, and the
+  first difference, not lost behind the bit-identical steps before it;
+- a visible loss difference at step 3 must be reported with its size;
+- runs that differ only in run_id must count as identical;
+- if the two uninterrupted runs differ, the resume comparison must not be interpreted, even when the
+  resumed run happens to match the baseline.
+"""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+import torch
+
+from recordleak.canary.schema import TABLES
+from recordleak.train.compare import determinism_check, ulp_distance
+
+STEPS = 500
+
+
+def losses():
+    rng = np.random.default_rng(0)
+    return [float(np.float32(v)) for v in 5 - np.linspace(0, 2, STEPS) + rng.normal(0, 0.01, STEPS)]
+
+
+def make_run(path, run_id, loss=None, weights_bump=None, sha="s" * 64):
+    (path / "outputs").mkdir(parents=True)
+    (path / "ckpt").mkdir()
+    loss = loss or losses()
+    pq.write_table(pa.Table.from_pylist([{"run_id": run_id, "step": s, "loss": l, "lr": 1e-3}
+                                         for s, l in enumerate(loss)], schema=TABLES["train_loss"].schema),
+                   path / "outputs" / "train_loss.parquet")
+    occ = [{"run_id": run_id, "item_id": f"C{k % 7}", "occurrence_idx": k // 7, "step": k, "window_idx": 3 * k}
+           for k in range(21)]
+    pq.write_table(pa.Table.from_pylist(occ, schema=TABLES["occurrences"].schema), path / "outputs" / "occurrences.parquet")
+    w = {"wte.weight": torch.arange(12, dtype=torch.float16).reshape(3, 4), "ln.bias": torch.zeros(4, dtype=torch.float16)}
+    if weights_bump:
+        w["wte.weight"] = w["wte.weight"].clone()
+        w["wte.weight"][0, 0] += weights_bump
+    torch.save(w, path / "final_fp16.pt")
+    torch.save(w, path / "ckpt" / "step_000000100.pt")
+    (path / "TRAIN_DONE").write_text(json.dumps({"final_step": STEPS, "state_sha256": sha}))
+    return path
+
+
+def test_runs_differing_only_in_run_id_are_identical(tmp_path):
+    r = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r"), make_run(tmp_path / "c", "R0k"))
+    assert r["passed"] and r["determinism"]["identical"] and r["resume"]["identical"]
+
+
+def test_a_one_ulp_difference_late_in_training_is_located_and_sized(tmp_path):
+    l = losses()
+    l[400] = float(np.nextafter(np.float32(l[400]), np.float32(10)))
+    r = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r", loss=l), None)
+    d = r["determinism"]["loss"]
+    assert not r["passed"] and d["differing_steps"] == 1
+    assert d["first_divergence"]["step"] == 400 and d["first_divergence"]["ulp"] == 1
+    assert d["first_divergence"]["abs"] < 1e-5
+
+
+def test_a_visible_difference_early_is_located_and_sized(tmp_path):
+    l = losses()
+    l[3] += 0.05   # the first difference ...
+    l[400] += 0.5  # ... is not the largest, so "first" cannot be confused with "largest"
+    d = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r", loss=l), None)["determinism"]["loss"]
+    assert d["first_divergence"]["step"] == 3 and d["first_divergence"]["abs"] == pytest.approx(0.05, abs=1e-6)
+    assert d["first_divergence"]["ulp"] > 1000 and d["differing_steps"] == 2
+    assert d["largest_divergence"]["step"] == 400
+
+
+def test_weight_and_state_differences_are_reported(tmp_path):
+    r = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r", weights_bump=0.5, sha="t" * 64), None)
+    det = r["determinism"]
+    assert not det["state_sha256"]["identical"]
+    assert det["final_weights"]["largest"] == {"tensor": "wte.weight", "max_abs": pytest.approx(0.5)}
+    assert not det["checkpoints"]["step_000000100.pt"]["identical"]
+
+
+def test_resume_is_not_interpreted_when_the_baseline_is_not_deterministic(tmp_path):
+    l = losses()
+    l[10] += 0.1
+    r = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r", loss=l),
+                          make_run(tmp_path / "c", "R0k"))
+    assert not r["passed"] and "not_interpreted" in r["resume"]
+
+
+def test_ulp_distance():
+    x = np.float32(1.0)
+    assert ulp_distance(float(x), float(np.nextafter(x, np.float32(2)))) == 1
+    assert ulp_distance(2.5, 2.5) == 0

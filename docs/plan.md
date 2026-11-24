@@ -6,6 +6,12 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-23.** Determinism check ready, not yet run:
+  - run configs R0r and R0k;
+  - `recordleak/train/compare.py`, which reports first and largest divergence with absolute, relative and ULP size;
+  - `slurm/det_check.sbatch`.
+
+  R0k is killed by a real 3-minute Slurm time limit. Training now refuses a SIGTERM handler. 6 comparison tests plus one for the SIGTERM check; four deliberate breakages each failed the comparison tests, one only after the test separated "first" from "largest" divergence. Order from here (user, 2026-11-23): the exposure search and BM next, then the throughput segments.
 - **2026-11-23.** Ready for R0 on Explorer, not yet run anywhere:
   - `slurm/corpus.sbatch` (fetch, split, prepare, canaries, build and validate, durable copies);
   - greedy extraction and target likelihood (`recordleak/eval/`, `slurm/eval.sbatch`);

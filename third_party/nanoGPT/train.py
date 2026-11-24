@@ -37,7 +37,8 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.distributed import init_process_group, destroy_process_group
 
 from model import GPTConfig, GPT
-from recordleak.train.runconfig import build_loader, load_run, test_kill_point
+from recordleak.train.runconfig import (build_loader, load_run, require_hard_kill_semantics, test_kill_point,
+                                        test_step_delay)
 from recordleak.train.schedule import wsd_lr
 from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, eval_ckpt_path, file_sha256, load_resume, merge_job_rows,
                                     save_fp16, save_resume, set_rng_state, state_sha256, write_job_row, write_marker)
@@ -108,6 +109,7 @@ tokens_per_iter = gradient_accumulation_steps * ddp_world_size * batch_size * bl
 print(f"tokens per iteration will be: {tokens_per_iter:,}")
 
 run_dir = spec.run_dir
+require_hard_kill_semantics()
 if (run_dir / TRAIN_DONE).exists():
     print(f"{run_dir / TRAIN_DONE} exists: training is complete")
     sys.exit(0)
@@ -256,6 +258,7 @@ while iter_num < max_iters:
     iter_num += 1
     local_iter_num += 1
     test_kill_point('after_step', iter_num)
+    test_step_delay()
 
     # recordleak: resume checkpoint by wall clock (D-027), never at the final step
     due = (iter_num % spec.resume_every_steps == 0) if spec.resume_every_steps else \
