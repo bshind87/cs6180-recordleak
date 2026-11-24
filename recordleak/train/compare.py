@@ -16,7 +16,11 @@ For each pair the script compares:
 - **the occurrence log**, row by row (the data order);
 - **the SHA-256 of the final model and optimizer state** (TRAIN_DONE);
 - **the final fp16 weights and every evaluation checkpoint**, tensor by tensor, with the largest
-  absolute difference where they differ.
+  absolute difference where they differ;
+- **the environment**, reported beside the result rather than counted in it: GPU name, memory and
+  constraint of every training job (`outputs/jobs.parquet`), the torch, CUDA and numpy builds and the
+  commit (`run_manifest.json`), and precision, deterministic mode and compile (`config.toml`). If a pair
+  diverges, the first question is whether the hardware and build were the same.
 
 Exit status 0 only if every comparison that is interpreted is identical.
 """
@@ -26,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -96,6 +101,35 @@ def compare_weights(pa_: Path, pb: Path) -> dict:
     return out
 
 
+ENV_KEYS = ("gpu_names", "gpu_memory_mib", "slurm_constraints", "torch", "cuda_runtime", "numpy", "commit",
+            "precision", "deterministic", "compile")
+
+
+def environment(run: Path) -> dict:
+    env: dict = {}
+    jobs_path = run / "outputs" / "jobs.parquet"
+    if jobs_path.exists():
+        jobs = [j for j in pq.read_table(jobs_path).to_pylist() if j["job_kind"] == "train"]
+        env["gpu_names"] = sorted({str(j["gpu_name"]) for j in jobs})
+        env["gpu_memory_mib"] = sorted({str(j["gpu_memory_mib"]) for j in jobs})
+        env["slurm_constraints"] = sorted({str(j["slurm_constraint"]) for j in jobs})
+        env["jobs"] = [{"slurm_job_id": j["slurm_job_id"], "node": j["node"], "gpu_uuid": j["gpu_uuid"],
+                        "start_step": j["start_step"]} for j in jobs]
+    if (run / "run_manifest.json").exists():
+        m = json.loads((run / "run_manifest.json").read_text())
+        env.update({k: m.get(k) for k in ("torch", "cuda_runtime", "numpy", "commit")})
+    if (run / "config.toml").exists():
+        system = tomllib.loads((run / "config.toml").read_text()).get("system", {})
+        env.update({k: system.get(k) for k in ("precision", "deterministic", "compile")})
+    return env
+
+
+def compare_environment(a: Path, b: Path) -> dict:
+    ea, eb = environment(a), environment(b)
+    matches = {k: ea.get(k) == eb.get(k) for k in ENV_KEYS}
+    return {"matches": all(matches.values()), "by_key": matches, "a": ea, "b": eb}
+
+
 def compare_pair(a: Path, b: Path) -> dict:
     da, db = (json.loads((r / TRAIN_DONE).read_text()) for r in (a, b))
     ckpts = sorted({p.name for p in (a / "ckpt").glob("step_*.pt")} | {p.name for p in (b / "ckpt").glob("step_*.pt")})
@@ -113,6 +147,8 @@ def compare_pair(a: Path, b: Path) -> dict:
             out["checkpoints"][name] = {"identical": False, "missing_in": "a" if not (a / "ckpt" / name).exists() else "b"}
     out["identical"] = (all(v["identical"] for k, v in out.items() if k != "checkpoints")
                         and all(v["identical"] for v in out["checkpoints"].values()))
+    # Context, not part of the verdict: different cards of one class are expected to agree.
+    out["environment"] = compare_environment(a, b)
     return out
 
 

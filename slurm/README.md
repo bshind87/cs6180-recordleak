@@ -66,6 +66,17 @@ Three runs of one config at one seed: R0 (above), R0r (a repeat) and R0k (killed
    `$RL_DURABLE/checks/det_check.json`, gives the first differing step and its size (absolute,
    relative, float32 ULPs) for each pair. Resume is compared only if R0 and R0r are identical.
 
+### Probes and benchmarks that need no corpus
+
+- `sbatch slurm/attn_probe.sbatch` (`gpu-short`, about a minute). Does R0's attention path run in
+  deterministic mode? For each SDPA backend it reports whether the backward is allowed, whether two
+  identical passes give bit-identical gradients, and a rough time per pass.
+- `sbatch slurm/bm_exposure.sbatch` (`gpu-short`, bf16) and `sbatch slurm/bm_exposure.sbatch fp32`: BM,
+  the exposure search on an untrained core-size model, 5,952 canaries. Results go to
+  `$RL_DURABLE/checks/bm_exposure_<dtype>/bm_exposure.json`, rewritten every 64 canaries, so a time-out
+  keeps what it measured. If `gpu-short` refuses a 2-hour limit, submit with `--time` at its maximum;
+  the partial report is still valid.
+
 `canaries.sbatch` still works for generating a canary set on its own; it needs the base-index directory
 from a prepared base as its second argument.
 

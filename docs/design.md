@@ -336,6 +336,7 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 | Bits stored | every evaluation checkpoint, against the paired run at the same step |
 | Phase-arm canaries only: extraction, role loss, bits | the extra phase checkpoints (§5) |
 
+- **Implementation** (`recordleak/eval/exposure.py`). The prompt runs once, and its keys and values are shared. Each tree node is one token's forward pass, extending its parent's keys and values. Nodes are expanded depth first in chunks, so memory stays bounded. The cached forward is built from the vendored model's own modules, and a test checks it against the model's forward. The secret's log-likelihood comes from the same code path, and its own leaf is excluded by its digits, so batching noise can never count the secret as outranking itself. Tests compare ranks with brute force in float64.
 - **The pruned search is exact where it matters.** A node is expanded only while its prefix probability is at least the true secret's, because no candidate below it can outrank the secret.
 - **A search that hits its cap** is recorded as a lower bound on rank (`rank_is_lower_bound = true`), never as an exact value.
   - Every analysis and plot that uses `rank` or `exposure_bits` must handle censoring explicitly: lower bounds are drawn with a distinct marker and treated as censored in any statistic.

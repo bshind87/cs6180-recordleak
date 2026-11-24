@@ -6,6 +6,13 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-23.** Exposure search and BM written, not yet run on a GPU:
+  - `recordleak/eval/exposure.py`, matching brute force in float64 at the top, middle and bottom of the ranking. Five deliberate breakages each failed its tests.
+  - `recordleak/eval/exposure_bench.py` and `slurm/bm_exposure.sbatch`: untrained core-size model, 5,952 canaries, partial reports every 64.
+  - `slurm/attn_probe.sbatch`: does R0's attention path run in deterministic mode, per SDPA backend.
+  - `compare.py` reports each pair's environment beside its verdict: GPU name and memory per job, torch and CUDA builds, commit, precision, deterministic mode.
+
+  A float64 test caught the search narrowing logits to float32; it now only widens. 167 tests pass locally in 29.5 s; BM's CPU plumbing test is about 16 s of that.
 - **2026-11-23.** Determinism check ready, not yet run:
   - run configs R0r and R0k;
   - `recordleak/train/compare.py`, which reports first and largest divergence with absolute, relative and ULP size;
