@@ -6,6 +6,9 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-23.** Two copy-off and provenance fixes.
+  - **The copy-off set is now an allowlist:** `blocklists`, `canaries`, `checks`, `corpora`, `runs`. `copyoff_manifest.sbatch` refuses anything else at the top level of `RL_DURABLE`; before, `checks/` would have been swept in unnoticed. The manifest job can be submitted early as a dry run.
+  - **Per-job builds:** `jobs.parquet` gains `torch_version`, `cuda_runtime` and `numpy_version`, and the determinism report says whether each run's chain stayed consistent. 168 tests pass locally.
 - **2026-11-23.** Exposure search and BM written, not yet run on a GPU:
   - `recordleak/eval/exposure.py`, matching brute force in float64 at the top, middle and bottom of the ranking. Five deliberate breakages each failed its tests.
   - `recordleak/eval/exposure_bench.py` and `slurm/bm_exposure.sbatch`: untrained core-size model, 5,952 canaries, partial reports every 64.

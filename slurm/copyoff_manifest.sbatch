@@ -5,6 +5,11 @@
 #                     all parquet outputs (occurrences included), config, manifests
 #   corpora/<id>/     placements.parquet and the corpus manifest, never packed tokens
 #   canaries/<set>/   the canary set and its manifest
+#   blocklists/       the real-name and place lists the canary sets were filtered against
+#   checks/           measured checks: det_check.json, bm_exposure_<dtype>/
+# Those five folders are the whole copy-off set: anything else at the top level is an error, so an
+# unexpected directory fails here, not during the pull. Submitting this job early, as a dry run, is safe:
+# it only rewrites MANIFEST.sha256.
 # Resume checkpoints (with optimizer state) and packed corpora stay on scratch; finding one
 # here is an error. Hashing is compute, so this is a job.
 #     mkdir -p logs && sbatch slurm/copyoff_manifest.sbatch
@@ -22,6 +27,10 @@ source "$SLURM_SUBMIT_DIR/slurm/common.sh"
 job_header
 
 cd "$RL_DURABLE"
+ALLOWED="blocklists canaries checks corpora runs MANIFEST.sha256"
+unexpected=$(for e in * .[!.]*; do [[ -e "$e" ]] || continue; [[ " $ALLOWED " == *" $e "* ]] || echo "$e"; done)
+[[ -z "$unexpected" ]] || die "not part of the copy-off set (allowed: $ALLOWED):
+$unexpected"
 stray=$(find . -type f \( -name 'resume*' -o -name '*.bin' -o -name '*.npy' \) -print)
 [[ -z "$stray" ]] || die "regenerable files in the copy-off set; move them to scratch first:
 $stray"

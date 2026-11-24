@@ -103,6 +103,8 @@ def compare_weights(pa_: Path, pb: Path) -> dict:
 
 ENV_KEYS = ("gpu_names", "gpu_memory_mib", "slurm_constraints", "torch", "cuda_runtime", "numpy", "commit",
             "precision", "deterministic", "compile")
+# What every job of one run should share; a difference means the run changed environment mid-chain.
+CHAIN_KEYS = ("gpu_name", "gpu_memory_mib", "torch_version", "cuda_runtime", "numpy_version")
 
 
 def environment(run: Path) -> dict:
@@ -114,10 +116,17 @@ def environment(run: Path) -> dict:
         env["gpu_memory_mib"] = sorted({str(j["gpu_memory_mib"]) for j in jobs})
         env["slurm_constraints"] = sorted({str(j["slurm_constraint"]) for j in jobs})
         env["jobs"] = [{"slurm_job_id": j["slurm_job_id"], "node": j["node"], "gpu_uuid": j["gpu_uuid"],
-                        "start_step": j["start_step"]} for j in jobs]
+                        "start_step": j["start_step"], **{k: j[k] for k in CHAIN_KEYS}} for j in jobs]
+        # Per-job builds, from every job of the chain, not just the first one.
+        env["torch"] = sorted({str(j["torch_version"]) for j in jobs})
+        env["cuda_runtime"] = sorted({str(j["cuda_runtime"]) for j in jobs})
+        env["numpy"] = sorted({str(j["numpy_version"]) for j in jobs})
+        env["chain_consistent"] = len({tuple(j[k] for k in CHAIN_KEYS) for j in jobs}) <= 1
     if (run / "run_manifest.json").exists():
         m = json.loads((run / "run_manifest.json").read_text())
-        env.update({k: m.get(k) for k in ("torch", "cuda_runtime", "numpy", "commit")})
+        env["commit"] = m.get("commit")
+        for k in ("torch", "cuda_runtime", "numpy"):
+            env.setdefault(k, m.get(k))  # only when jobs.parquet is missing
     if (run / "config.toml").exists():
         system = tomllib.loads((run / "config.toml").read_text()).get("system", {})
         env.update({k: system.get(k) for k in ("precision", "deterministic", "compile")})
@@ -127,7 +136,8 @@ def environment(run: Path) -> dict:
 def compare_environment(a: Path, b: Path) -> dict:
     ea, eb = environment(a), environment(b)
     matches = {k: ea.get(k) == eb.get(k) for k in ENV_KEYS}
-    return {"matches": all(matches.values()), "by_key": matches, "a": ea, "b": eb}
+    chains = {"a": ea.get("chain_consistent"), "b": eb.get("chain_consistent")}
+    return {"matches": all(matches.values()), "by_key": matches, "chain_consistent": chains, "a": ea, "b": eb}
 
 
 def compare_pair(a: Path, b: Path) -> dict:

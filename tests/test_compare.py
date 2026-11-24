@@ -90,22 +90,41 @@ def test_resume_is_not_interpreted_when_the_baseline_is_not_deterministic(tmp_pa
     assert not r["passed"] and "not_interpreted" in r["resume"]
 
 
+def write_env(run, jobs, torch_version="2.5.1+cu121"):
+    (run / "run_manifest.json").write_text(json.dumps({"torch": torch_version, "cuda_runtime": "12.1",
+                                                       "numpy": "2.5.4", "commit": "abc"}))
+    (run / "config.toml").write_text('[system]\nprecision = "bf16"\ndeterministic = true\ncompile = false\n')
+    rows = [{"run_id": "x", "slurm_job_id": str(i), "job_kind": "train", "node": "d1028", "gpu_name": gpu,
+             "gpu_uuid": f"GPU-{i}", "gpu_memory_mib": 81920, "slurm_constraint": "a100@80g",
+             "torch_version": tv, "cuda_runtime": "12.1", "numpy_version": "2.5.4",
+             "start_time": None, "last_update_time": None, "start_step": 0, "last_checkpoint_step": 0,
+             "tokens_per_sec": None} for i, (gpu, tv) in enumerate(jobs)]
+    pq.write_table(pa.Table.from_pylist(rows, schema=TABLES["jobs"].schema), run / "outputs" / "jobs.parquet")
+
+
+A80, A40 = "NVIDIA A100-SXM4-80GB", "NVIDIA A100-SXM4-40GB"
+
+
 def test_environment_is_reported_beside_the_verdict(tmp_path):
     a, b = make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r")
-    for run, torch_version, gpu in ((a, "2.5.1+cu121", "NVIDIA A100-SXM4-80GB"), (b, "2.5.1+cu124", "NVIDIA A100-SXM4-40GB")):
-        (run / "run_manifest.json").write_text(json.dumps({"torch": torch_version, "cuda_runtime": "12.1",
-                                                           "numpy": "2.5.4", "commit": "abc"}))
-        (run / "config.toml").write_text('[system]\nprecision = "bf16"\ndeterministic = true\ncompile = false\n')
-        job = {"run_id": "x", "slurm_job_id": "1", "job_kind": "train", "node": "d1028", "gpu_name": gpu,
-               "gpu_uuid": "GPU-1", "gpu_memory_mib": 81920, "slurm_constraint": "a100@80g",
-               "start_time": None, "last_update_time": None, "start_step": 0, "last_checkpoint_step": 0,
-               "tokens_per_sec": None}
-        pq.write_table(pa.Table.from_pylist([job], schema=TABLES["jobs"].schema), run / "outputs" / "jobs.parquet")
+    write_env(a, [(A80, "2.5.1+cu121")])
+    write_env(b, [(A40, "2.5.1+cu124")])
     r = determinism_check(a, b, None)
     env = r["determinism"]["environment"]
     assert r["passed"], "the environment is context and must not change the verdict"
     assert not env["matches"] and not env["by_key"]["torch"] and not env["by_key"]["gpu_names"]
     assert env["by_key"]["precision"] and env["by_key"]["deterministic"]
+
+
+def test_a_build_change_inside_one_runs_chain_is_reported(tmp_path):
+    """The manifest records only the first job. A rebuild mid-chain must show up from the jobs
+    themselves, even when both runs' first jobs agree."""
+    a, b = make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0k")
+    write_env(a, [(A80, "2.5.1+cu121"), (A80, "2.5.1+cu121")])
+    write_env(b, [(A80, "2.5.1+cu121"), (A80, "2.5.2+cu121")])  # rebuilt between its two jobs
+    env = determinism_check(a, b, None)["determinism"]["environment"]
+    assert env["chain_consistent"] == {"a": True, "b": False}
+    assert not env["by_key"]["torch"] and env["b"]["torch"] == ["2.5.1+cu121", "2.5.2+cu121"]
 
 
 def test_ulp_distance():

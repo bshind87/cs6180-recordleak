@@ -660,6 +660,7 @@ TABLES: dict[str, TableSpec] = {
     "jobs": TableSpec(_schema(
         ("run_id", _s), ("slurm_job_id", _s), ("job_kind", _s), ("node", _s), ("gpu_name", _s),
         ("gpu_uuid", _s), ("gpu_memory_mib", _i64), ("slurm_constraint", _s),
+        ("torch_version", _s), ("cuda_runtime", _s), ("numpy_version", _s),
         ("start_time", pa.timestamp("s", tz="UTC")), ("last_update_time", pa.timestamp("s", tz="UTC")),
         ("start_step", _i64), ("last_checkpoint_step", _i64), ("tokens_per_sec", _f64),
     ), ("run_id", "slurm_job_id")),

@@ -313,7 +313,8 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
     - the config and manifests.
 
     The copy list is `slurm/copy_list.txt`; every entry must match at least one file.
-  - **Copied once, when built:** the canary set and its manifest (written straight to `RL_DURABLE/canaries/`), and each corpus's `placements.parquet` and manifest (`RL_DURABLE/corpora/`). Packed corpora are not copied: they are rebuilt from config and checked against `corpora.sha256`.
+  - **Copied once, when built:** the canary set and its manifest (written straight to `RL_DURABLE/canaries/`), and each corpus's `placements.parquet` and manifest (`RL_DURABLE/corpora/`).
+  - **Also durable:** the blocklists the canary sets were filtered against (`blocklists/`), and measured checks such as the determinism report and BM (`checks/`). These five folders are the whole copy-off set: `copyoff_manifest.sbatch` refuses anything else at the top level of `RL_DURABLE`. Packed corpora are not copied: they are rebuilt from config and checked against `corpora.sha256`.
   - **Copy-off to the laptop** (D-033, D-039), on 2026-12-06, straight after compute ends:
     - `slurm/copyoff_manifest.sbatch` writes `MANIFEST.sha256` over everything in `RL_DURABLE`. It refuses if a resume checkpoint or packed corpus is found there.
     - `scripts/pull_copyoff.sh` pulls through `xfer.discovery.neu.edu` and verifies by checksum. A missing, extra or changed file fails.
@@ -353,10 +354,11 @@ NULL means "not measured" and is never filled in, imputed or estimated. Design f
 
 ### `jobs.parquet`: one row per Slurm job of a run
 
-`run_id, slurm_job_id, job_kind (train | eval | copy), node, gpu_name, gpu_uuid, gpu_memory_mib, slurm_constraint, start_time, last_update_time, start_step, last_checkpoint_step, tokens_per_sec`
+`run_id, slurm_job_id, job_kind (train | eval | copy), node, gpu_name, gpu_uuid, gpu_memory_mib, slurm_constraint, torch_version, cuda_runtime, numpy_version, start_time, last_update_time, start_step, last_checkpoint_step, tokens_per_sec`
 
 - Written at job start and refreshed with each resume checkpoint, so a hard-killed job keeps its row.
 - Every GPU job of a run must report the same `gpu_name` and `gpu_memory_mib`. A constraint that silently stops matching, for example after maintenance, shows up as a data mismatch.
+- **Each job records its own torch, CUDA and numpy builds.** A run is a chain of jobs, and an environment rebuilt mid-chain is exactly where a build could change. The determinism report says whether each run's chain was consistent. A mismatch is reported, not raised, because raising when the table is validated at the end of training would block `TRAIN_DONE`. A run whose jobs disagree is refused when the runs table is built from them.
 - No two jobs may overlap in time on the same `gpu_uuid`. `last_update_time` trails a job's real end by up to one resume interval, so the check can miss an overlap at the tail but never reports a false one.
 - Co-location (several of our jobs on one node) is derived from `node` and the times, for checking timing differences.
 

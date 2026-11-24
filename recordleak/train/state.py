@@ -132,6 +132,8 @@ def write_job_row(run_dir: Path, spec, start_step: int, last_checkpoint_step: in
     job_id = os.environ.get("SLURM_JOB_ID", f"local-{os.getpid()}")
     row = {"run_id": spec.run_id, "slurm_job_id": job_id, "job_kind": job_kind, "node": socket.gethostname(),
            **_gpu(), "slurm_constraint": os.environ.get("RL_SLURM_CONSTRAINT"),
+           # Each job's own builds: a run is a chain of jobs, and an environment rebuilt mid-chain shows here.
+           "torch_version": torch.__version__, "cuda_runtime": torch.version.cuda, "numpy_version": np.__version__,
            "start_time": start_time or now, "last_update_time": now, "start_step": start_step,
            "last_checkpoint_step": last_checkpoint_step, "tokens_per_sec": tokens_per_sec}
     table = pa.Table.from_pylist([row], schema=TABLES["jobs"].schema)
