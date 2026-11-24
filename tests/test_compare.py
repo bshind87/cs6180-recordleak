@@ -127,6 +127,19 @@ def test_a_build_change_inside_one_runs_chain_is_reported(tmp_path):
     assert not env["by_key"]["torch"] and env["b"]["torch"] == ["2.5.1+cu121", "2.5.2+cu121"]
 
 
+def test_jobs_written_before_the_build_columns_still_compare(tmp_path):
+    """A run trained on code from before jobs.parquet had build columns must not crash the report."""
+    a, b = make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r")
+    old_schema = pa.schema([f for f in TABLES["jobs"].schema if f.name not in ("torch_version", "cuda_runtime", "numpy_version")])
+    row = {"run_id": "x", "slurm_job_id": "1", "job_kind": "train", "node": "d1028", "gpu_name": A80, "gpu_uuid": "GPU-1",
+           "gpu_memory_mib": 81920, "slurm_constraint": "a100@80g", "start_time": None, "last_update_time": None,
+           "start_step": 0, "last_checkpoint_step": 0, "tokens_per_sec": None}
+    pq.write_table(pa.Table.from_pylist([row], schema=old_schema), a / "outputs" / "jobs.parquet")
+    write_env(b, [(A80, "2.5.1+cu121")])
+    env = determinism_check(a, b, None)["determinism"]["environment"]
+    assert env["a"]["torch"] == ["None"] and env["b"]["torch"] == ["2.5.1+cu121"] and not env["by_key"]["torch"]
+
+
 def test_ulp_distance():
     x = np.float32(1.0)
     assert ulp_distance(float(x), float(np.nextafter(x, np.float32(2)))) == 1

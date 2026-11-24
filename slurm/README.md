@@ -23,8 +23,10 @@ Submit everything from the repo root on a login node; nothing here computes on t
 4. `sbatch slurm/env_check.sbatch`: A100, bf16, and which GPUs the job sees against which it was
    given. Pinned to `a100@80g` (D-036); rerun after each maintenance window (next 2026-11-03).
    Both classes were measured on 2026-10-30.
-5. Once the SSA file is in and `python -I scripts/fetch_blocklists.py` has been re-run locally, copy
-   the lists (not the raw downloads):
+5. **Required before any corpus or canary job: copy the blocklists.** They are gitignored, so neither
+   git nor the repo rsync in step 1 carries them; `corpus.sbatch` checks for them first and stops
+   with this command. Once the SSA file is in and `python -I scripts/fetch_blocklists.py` has been re-run
+   locally, copy the lists (not the raw downloads):
    `rsync -av data/blocklists/{names.txt,places.txt,sources.json} shinde.b@xfer.discovery.neu.edu:/courses/CS6180.202710/students/shinde.b/recordleak/blocklists/`
    `canaries.sbatch` refuses until `sources.json` says `"complete": true`.
 6. `seff <jobid>` after each job; record it in the plan's progress log during R0.

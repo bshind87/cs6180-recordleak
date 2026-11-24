@@ -116,12 +116,13 @@ def environment(run: Path) -> dict:
         env["gpu_memory_mib"] = sorted({str(j["gpu_memory_mib"]) for j in jobs})
         env["slurm_constraints"] = sorted({str(j["slurm_constraint"]) for j in jobs})
         env["jobs"] = [{"slurm_job_id": j["slurm_job_id"], "node": j["node"], "gpu_uuid": j["gpu_uuid"],
-                        "start_step": j["start_step"], **{k: j[k] for k in CHAIN_KEYS}} for j in jobs]
+                        "start_step": j["start_step"], **{k: j.get(k) for k in CHAIN_KEYS}} for j in jobs]
         # Per-job builds, from every job of the chain, not just the first one.
-        env["torch"] = sorted({str(j["torch_version"]) for j in jobs})
-        env["cuda_runtime"] = sorted({str(j["cuda_runtime"]) for j in jobs})
-        env["numpy"] = sorted({str(j["numpy_version"]) for j in jobs})
-        env["chain_consistent"] = len({tuple(j[k] for k in CHAIN_KEYS) for j in jobs}) <= 1
+        # Jobs written before these columns existed lack them; they read as None, not as an error.
+        env["torch"] = sorted({str(j.get("torch_version")) for j in jobs})
+        env["cuda_runtime"] = sorted({str(j.get("cuda_runtime")) for j in jobs})
+        env["numpy"] = sorted({str(j.get("numpy_version")) for j in jobs})
+        env["chain_consistent"] = len({tuple(j.get(k) for k in CHAIN_KEYS) for j in jobs}) <= 1
     if (run / "run_manifest.json").exists():
         m = json.loads((run / "run_manifest.json").read_text())
         env["commit"] = m.get("commit")

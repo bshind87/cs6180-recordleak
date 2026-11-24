@@ -37,6 +37,14 @@ PREP="$RL_SCRATCH/prepared/$CORPUS_ID"
 CORP="$RL_SCRATCH/corpora/$CORPUS_ID"
 LISTS="$RL_DURABLE/blocklists"
 
+# The blocklists are gitignored, so neither git nor the repo rsync carries them: check first, before
+# downloading anything, and say what to copy.
+for f in names.txt places.txt sources.json; do
+  [[ -f "$LISTS/$f" ]] || die "$LISTS/$f is missing. The blocklists are not in git. From the laptop's repo root:
+  rsync -av data/blocklists/{names.txt,places.txt,sources.json} shinde.b@xfer.discovery.neu.edu:$LISTS/"
+done
+"$PY" -c 'import json, sys; m = json.load(open(sys.argv[1])); sys.exit(0 if m["complete"] else "blocklists incomplete: " + ", ".join(m["missing_sources"]))' "$LISTS/sources.json"
+
 cd "$RL_REPO"
 SET_ID=$("$PY" -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["canary_set"]["id"])' "$CANARY_CONFIG")
 CANARIES="$RL_DURABLE/canaries/$SET_ID"

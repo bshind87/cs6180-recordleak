@@ -6,6 +6,16 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-24.** First cluster results (Explorer, reported by the user):
+  - **Environment** rebuilt with `tokenizers`.
+  - **Test suite:** 167 passed in 208 s (211 s wall clock), against 29.5 s on the laptop. The slowest test, `test_two_uninterrupted_runs_are_bit_identical`, took 5.05 s; shared storage is the likely cause, not measured.
+  - **Pinned window order matches,** under numpy 2.5.5 and torch 2.5.1+cu121. The laptop has numpy 2.5.4, so this is the first check across numpy releases.
+  - **Slice built on Explorer** by `corpus.sbatch slice`: 5 pairs, 40 canaries, 236 fillers, 5,376 windows, 3,644 occurrences, the same counts as the laptop build. Every invariant test passed, and `tokens_val.bin` has an identical hash in A and B.
+    - `record_window_fraction` is 0.678 on the slice. For core it is 0.163 by arithmetic: 124,464 canary and 34,432 filler occurrences in about 975,609 windows. Check the built core against it.
+    - The first submission stopped because the blocklists had never been copied to the cluster. `corpus.sbatch` now checks for them before downloading and prints the copy command.
+  - **Copy-off manifest dry run** clean: 1 file, no unexpected folders.
+  - **R0** submitted as a four-job chain; the attention probe and BM pending.
+  - **Scheduling risk: A100 queue contention.** The probe and BM waited about an hour, behind a deep queue of other users' jobs on `gpu` and `gpu-short`. Four concurrent 8-hour core chains will spend time waiting for cards, which throughput cannot fix. Measure each job's wait during batch 1, from `sacct` Submit to Start, before the 3-or-2-seeds decision.
 - **2026-11-23.** Two copy-off and provenance fixes.
   - **The copy-off set is now an allowlist:** `blocklists`, `canaries`, `checks`, `corpora`, `runs`. `copyoff_manifest.sbatch` refuses anything else at the top level of `RL_DURABLE`; before, `checks/` would have been swept in unnoticed. The manifest job can be submitted early as a dry run.
   - **Per-job builds:** `jobs.parquet` gains `torch_version`, `cuda_runtime` and `numpy_version`, and the determinism report says whether each run's chain stayed consistent. 168 tests pass locally.
