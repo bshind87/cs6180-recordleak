@@ -6,6 +6,11 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** Determinism check, continued (user's report).
+  - **R0b against R0r passed** (`det_check repeat`): loss identical at all 336 steps, 3,644 occurrence rows, state SHA-256, final weights and all five checkpoints identical; environment matches on all ten keys, both chains consistent. **The two ran on different physical H200s of d4053** (different UUIDs).
+  - **R0k paced (12136291, old code):** TIMEOUT at 3:23 with no iteration line in its log. Not yet explained. It ran before training jobs were unbuffered, so a SIGKILL would also have discarded its buffered stdout; the disk (resume checkpoint, job row) tells a hang before step 1 from a run killed mid-way. The user cancelled the dependent resume job 12136292.
+  - **Changed anyway:** the time left is read from `SLURM_JOB_END_TIME` when exported, with no scheduler call; otherwise `squeue` with a 30 s timeout, failing loudly. The pacing logs a line before reading, so a hang there shows in the log. Four deliberate breakages each caught.
+
 - **2026-11-25.** The determinism check on H200 (user's report).
   - **R0b and R0r** both completed, 29 s each; their comparison can run alone (`det_check.sbatch repeat`).
   - **R0k was never killed:** it ran 38 s, and the chained second job found `TRAIN_DONE` after 7 s. The cause (user, from `SubmitLine` of 12128218 and iteration times of 11 ms): it was submitted with `topup.sh --submit R0k`, so it ran with the config's 1-hour limit and no sleep; the test settings lived only in the README's hand-submission recipe. The resume half tested nothing, and the comparison as written would have passed it.

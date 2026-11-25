@@ -201,7 +201,7 @@ def slurm_seconds_left(env=os.environ, now=time.time, timeout_s: float = SQUEUE_
         raise RuntimeError("kill_pace needs a Slurm job: there is no time limit to pace against")
     try:
         out = subprocess.run(["squeue", "-h", "-j", job_id, "-o", "%L"], capture_output=True, text=True,
-                             check=True)
+                             check=True, timeout=timeout_s)
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"squeue did not answer within {timeout_s} s, and SLURM_JOB_END_TIME is not set: "
                            "cannot pace against the time limit") from None

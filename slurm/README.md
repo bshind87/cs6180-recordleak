@@ -57,7 +57,8 @@ Three runs of one config at one seed, all on H200 (D-046): R0b (the baseline), R
 2. R0k is killed by a real Slurm time limit, and everything that needs is in `configs/runs/R0k.toml`, so
    no hand submission is needed:
    - **A 3-minute limit and `kill_pace = 2`.** The job that starts at step 0 sleeps after each step, so its
-     remaining steps would take twice the time Slurm has left it (read from `squeue` at the first step). It
+     remaining steps would take twice the time Slurm has left it. That is read at the first step from
+     `SLURM_JOB_END_TIME` if Slurm exports it, else from `squeue` with a 30 s timeout; the log says which. It
      is killed near the middle of the run on any card, at a point nobody chose. Slurm sends SIGTERM, then
      SIGKILL; training installs no SIGTERM handler and refuses to run with one.
    - **Two chained jobs** (`chain_depth = 2`). The second resumes from the last checkpoint (every 25 steps),
