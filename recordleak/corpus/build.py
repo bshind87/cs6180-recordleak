@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--window-len", type=int, default=1025)
     ap.add_argument("--window-multiple", type=int, default=512)
     ap.add_argument("--placement-seed", type=int, required=True)
+    ap.add_argument("--max-train-tokens", type=int,
+                    help="use only the first N tokens of the training stream (the pilot, D-021); recorded")
     args = ap.parse_args(argv)
 
     t0 = time.time()
@@ -68,6 +70,11 @@ def main(argv: list[str] | None = None) -> None:
     canaries = read_jsonl(args.canaries / "canaries.jsonl", Record)
     fillers = read_jsonl(args.canaries / "fillers.jsonl", Record)
     train = np.fromfile(args.prepared / "stream_train.bin", dtype=np.uint16)
+    full_train_tokens = int(train.size)
+    if args.max_train_tokens:
+        if args.max_train_tokens > train.size:
+            sys.exit(f"--max-train-tokens {args.max_train_tokens} exceeds the stream's {train.size} tokens")
+        train = train[:args.max_train_tokens]
     val = np.fromfile(args.prepared / "stream_val.bin", dtype=np.uint16)
     ids = {"A": f"{args.corpus_id}-A", "B": f"{args.corpus_id}-B"}
 
@@ -77,6 +84,7 @@ def main(argv: list[str] | None = None) -> None:
     problems = validate(tok, args.out, ids, blocks, canaries, fillers, index, args.window_len, args.window_multiple)
     t_validate = time.time()
     manifest.update({"prepared": str(args.prepared), "canaries": str(args.canaries),
+                     "train_stream_tokens": full_train_tokens, "max_train_tokens": args.max_train_tokens,
                      "canary_set_id": cmanifest["canary_set_id"], "tokenizer_id": prep["tokenizer_id"],
                      "invariant_problems": problems,
                      "seconds": {"pack": round(t_pack - t0, 1), "validate": round(t_validate - t_pack, 1)}})

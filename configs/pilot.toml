@@ -1,0 +1,26 @@
+# Pilot canary set (P1, D-021): does anything become extractable at all at the top repetition levels?
+# Core arm only, levels 128, 256 and 512, one block per field order at the mid family size: 12 pairs,
+# 96 canaries per set. Generated against the core's base-text index (D-043), because P1 trains on the
+# core's base text, truncated (slurm/corpus.sbatch pilot).
+
+[canary_set]
+id = "pilot-v1"
+seed = 20261125
+
+[values]
+amount_digits = 6
+
+[entropy.primary]
+secret_n_digits = 6
+city_syllables = 3
+name_first_syllables = 3
+name_last_syllables = 3
+
+[family.target_size]
+mid = 256
+
+[[arm]]
+name = "core"
+rep_levels = [128, 256, 512]
+family_levels = ["mid"]
+blocks_per_combo = 4

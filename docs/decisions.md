@@ -13,6 +13,28 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-049 · 2026-11-25 · If 256 windows do not fit in one pass: chunked loss first, then 128 × 2
+
+Extends D-048, which named only 128 × 2.
+
+**Decision.** If TPd runs out of GPU memory at 256 windows in one pass:
+1. **Chunk the output layer and loss over the batch.** The model's trunk runs once on all 256 windows. Then the output layer, loss and backward pass run chunk by chunk, so only one chunk's logits are alive at a time. This is built in the training loop from the vendored model's own modules; `model.py` stays unchanged (D-006).
+2. **If that fits,** also time 128 × 2 gradient accumulation, and use the faster of the two.
+3. **Only if chunked loss does not fit** does the run fall back to 128 × 2.
+
+Whatever is chosen, the throughput segments and the core runs use it alike. Chunked loss is a new training code path, so the determinism check (D-037) is run on it rather than on the unchunked loop.
+
+**Alternatives considered.** Falling straight back to 128 × 2, as D-048 had it.
+
+**Reasoning.**
+- **The logits are the volatile term.** 262k positions × a 16,384-token vocabulary is about 17 GB per float32 copy (arithmetic), and computing the loss can keep two or three copies alive at once.
+- **Chunking removes that term without changing the effective batch.**
+- **Speed is measured, not assumed.** Both chunking and accumulation leave the gradient mathematically the same, and both change the floating-point summation order. Which is faster on an H200 at this size is not known.
+
+**Driven by.** User (2026-11-25).
+
+---
+
 ## D-048 · 2026-11-25 · Core batch of 256 windows; learning rate 1e-3 to 1e-4
 
 **Decision.**

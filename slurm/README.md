@@ -92,6 +92,16 @@ for r in TPd TPn; do sbatch --job-name=rl-train-$r $(slurm/topup.sh --sbatch-arg
 Then read tokens per second from each run's `outputs/jobs.parquet` (and the per-step times in its log).
 The ratio is what D-037's threshold rule needs, together with the core batch size, which is not decided yet.
 
+### The pilot (P1, D-021)
+
+Once the core corpus build has finished its prepare step:
+```bash
+sbatch --mem=16G --time=02:00:00 slurm/corpus.sbatch pilot   # pilot canaries, then corpora on the core base
+slurm/topup.sh --submit P1                                   # train, then evaluate, then copy
+```
+The preset reuses the core's tokenizer, base text, background and base-text index, truncated to the first
+200M training tokens, and refuses to run until `RL_SCRATCH/prepared/core-v1` exists.
+
 `canaries.sbatch` still works for generating a canary set on its own; it needs the base-index directory
 from a prepared base as its second argument.
 

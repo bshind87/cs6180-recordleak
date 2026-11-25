@@ -6,6 +6,12 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** D-049: if 256 windows do not fit in one pass, chunked loss before 128 × 2. P1 written, not yet run:
+  - `configs/pilot.toml` and `configs/runs/P1.toml`;
+  - a `pilot` preset in `corpus.sbatch` that reuses the core's prepared base and refuses until it exists;
+  - `--max-train-tokens` in the corpus build.
+
+  Its size and levels are proposed, pending the user. 200 tests pass locally.
 - **2026-11-25.** D-048: core batch 256 windows, learning rate 1e-3 to 1e-4.
   - **TPd and TPn** now use exactly the core configuration: 256 windows in one pass, the core learning rate, and peak GPU memory recorded in `TRAIN_DONE`.
   - **Core configs R1 to R4 written.** Each pair is pinned to H200 by type, so neither run waits for the other (a single SKU needs no `match_gpu_of`). The evaluation schedule is computed from the step count. Two settings stay explicit until decided: `eval_log_points` (with BM) and `deterministic` (with TPd and TPn).
@@ -184,6 +190,7 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 | When | Question | Evidence | Default if the evidence is clear |
 |---|---|---|---|
 | Decided 2026-11-25 | 3 × {A, B} or 2 × {A, B}? | The tripwire (D-040) | 2 × {A, B} (D-047). The third seed comes back only if measured throughput leaves room by 2026-12-05. |
+| Before P1 | The pilot's size and levels | Proposed, awaiting the user: the core's prepared base truncated to its first 200M training tokens (about 195k windows, 762 steps); core arm at 128, 256 and 512 repetitions, one block per field order at `mid` (12 pairs, 96 canaries, `configs/pilot.toml`); record fraction 0.094 by arithmetic | At 200M tokens a 512-level segment spans about 1.5 steps, so two copies of one canary rarely share a batch; at 100M they often would, which is a different dose. |
 | After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512, and the loss curve | **If the curve is flat at every level,** the named levers, in order: the insurance levels 256 and 512 already in the ladder; then halving the batch to 128 windows, which doubles the steps and each occurrence's share of its gradient (D-048, L-26). Decided from P1, not improvised later. **If the loss curve misbehaves,** look at the learning rate first (1e-3 is on the high side for 46M parameters, D-048), before the data pipeline. |
 | Thu 2026-11-19 | **Tripwire:** has R0 produced its one number? (D-040) | R0's number came on 2026-11-24 | **Fired.** Both cuts applied (D-047). |
 | When R0 writes its first evaluation checkpoint | How long does copy-off through `xfer` take? (D-041) | A timed copy of one real evaluation checkpoint through `xfer`, extrapolated to the full set | If the full set takes many hours, copy-off starts before compute ends, run by run, from the per-run copies already in `RL_DURABLE`. The measured figure goes in the progress log. |

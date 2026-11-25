@@ -4,6 +4,9 @@
 #   -> canary set (durable) -> corpora A and B with the invariant tests -> durable copies
 #     mkdir -p logs && sbatch --mem=8G --time=01:00:00 slurm/corpus.sbatch slice
 #     mkdir -p logs && sbatch slurm/corpus.sbatch core
+#     mkdir -p logs && sbatch --mem=16G --time=02:00:00 slurm/corpus.sbatch pilot
+# The pilot (P1, D-021) reuses the core's prepared base (tokenizer, base text, background, base-text
+# index), truncated to its first 200M training tokens, with its own canary set (configs/pilot.toml).
 # Each step is skipped when its manifest already exists, so a rerun resumes where a job stopped.
 # The canary set goes to $RL_DURABLE/canaries/<set id> and is never overwritten. The build refuses a
 # set generated against a different base-text index.
@@ -22,11 +25,14 @@ source "$SLURM_SUBMIT_DIR/slurm/common.sh"
 require_env
 job_header
 
-NAME=${1:?usage: sbatch slurm/corpus.sbatch <slice|core>}
+NAME=${1:?usage: sbatch slurm/corpus.sbatch <slice|core|pilot>}
+PREP_FROM=""
+MAX_TRAIN=""
 case "$NAME" in
   slice) SHARDS="013"; TRAIN=5000000; VAL=500000; CANARY_CONFIG=configs/slice.toml; MULTIPLE=64 ;;
   core)  SHARDS="000 001 002"; TRAIN=1000000000; VAL=10000000; CANARY_CONFIG=configs/core.toml; MULTIPLE=512 ;;
-  *) die "unknown corpus $NAME (slice or core)" ;;
+  pilot) PREP_FROM="core-v1"; MAX_TRAIN=200000000; CANARY_CONFIG=configs/pilot.toml; MULTIPLE=512 ;;
+  *) die "unknown corpus $NAME (slice, core or pilot)" ;;
 esac
 CORPUS_ID="$NAME-v1"
 SEED=1
@@ -49,16 +55,23 @@ cd "$RL_REPO"
 SET_ID=$("$PY" -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["canary_set"]["id"])' "$CANARY_CONFIG")
 CANARIES="$RL_DURABLE/canaries/$SET_ID"
 
+if [[ -n "$PREP_FROM" ]]; then
+  # The pilot builds nothing of its own before the canaries: it uses the core's prepared base.
+  PREP="$RL_SCRATCH/prepared/$PREP_FROM"
+  BASE="$RL_SCRATCH/base/$PREP_FROM"
+  [[ -f "$PREP/prepare_manifest.json" ]] || die "$PREP is not prepared yet: run 'corpus.sbatch $(echo $PREP_FROM | cut -d- -f1)' first"
+else
 echo "== fetch $SHARDS"
 "$PY" -I scripts/fetch_fineweb.py --out "$RAW" --shards $SHARDS
+fi
 
-if [[ ! -f "$BASE/split_manifest.json" ]]; then
+if [[ -z "$PREP_FROM" && ! -f "$BASE/split_manifest.json" ]]; then
   echo "== split"
   "$PY" -m recordleak.corpus.base --shards $(for s in $SHARDS; do echo "$RAW/${s}_00000.parquet"; done) \
     --out "$BASE" --train-gpt2-tokens "$TRAIN" --val-gpt2-tokens "$VAL" --val-per-mille 10
 fi
 
-if [[ ! -f "$PREP/prepare_manifest.json" ]]; then
+if [[ -z "$PREP_FROM" && ! -f "$PREP/prepare_manifest.json" ]]; then
   echo "== prepare"
   "$PY" -m recordleak.corpus.prepare --split-dir "$BASE" --out "$PREP" --seed "$SEED"
 fi
@@ -75,7 +88,8 @@ fi
 if [[ ! -f "$CORP/build_manifest.json" ]]; then
   echo "== build and validate"
   "$PY" -m recordleak.corpus.build --prepared "$PREP" --canaries "$CANARIES" --out "$CORP" \
-    --corpus-id "$CORPUS_ID" --window-len 1025 --window-multiple "$MULTIPLE" --placement-seed "$PLACEMENT_SEED"
+    --corpus-id "$CORPUS_ID" --window-len 1025 --window-multiple "$MULTIPLE" --placement-seed "$PLACEMENT_SEED" \
+    ${MAX_TRAIN:+--max-train-tokens "$MAX_TRAIN"}
 fi
 
 echo "== durable copies (placements and manifests, never packed tokens)"

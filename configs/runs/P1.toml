@@ -1,0 +1,63 @@
+# P1: the pilot (D-021). The core model and optimizer (D-048) on the pilot corpus: the core base,
+# truncated to its first 200M training tokens, with canaries at levels 128, 256 and 512 only.
+# Unpaired: P1 asks only whether anything becomes extractable (D-021); corpus A, seed 1, H200 (D-046).
+# Batch 256 windows in one pass, learning rate 1e-3 to 1e-4 on warmup-stable-decay with linear decay
+# (D-025, D-042, D-048). The tokenizer is the core's, since the pilot reuses the core's prepared base.
+
+[run]
+run_id = "P1"
+run_dir = "$RL_SCRATCH/runs/P1"
+seed = 1
+data_order_seed = 1
+
+[data]
+tokens = "$RL_SCRATCH/corpora/pilot-v1/pilot-v1-A/tokens_train.bin"
+window_len = 1025
+pad_id = 1
+placements = "$RL_SCRATCH/corpora/pilot-v1/pilot-v1-A/placements.parquet"
+spans = "$RL_SCRATCH/corpora/pilot-v1/pilot-v1-A/spans.json"
+
+[model]
+n_layer = 12
+n_head = 8
+n_embd = 512
+vocab_size = 16384
+
+[optim]
+learning_rate = 1e-3
+min_lr = 1e-4
+warmup_frac = 0.02
+decay_start_frac = 0.8
+batch_size = 256
+gradient_accumulation_steps = 1
+
+[system]
+device = "cuda"
+precision = "bf16"
+compile = false
+# D-037: stays true only if the measured throughput cost lets both pairs finish more than a day before
+# 12-05; decided from TPd and TPn before the core runs start.
+deterministic = true
+
+[checkpoints]
+resume_every_minutes = 30
+eval_steps = []
+eval_schedule = "core"
+# Four log-spaced points for the pilot only (1/64 to 1/8); the core runs' count is decided with BM.
+eval_log_points = 4
+
+[eval]
+canaries = "$RL_DURABLE/canaries/pilot-v1"
+tokenizer = "$RL_SCRATCH/prepared/core-v1/tokenizer/tokenizer.json"
+
+[slurm]
+# match_gpu_of stays available for a pair run on A100, whose two classes the type alone does not fix.
+partition = "gpu"
+time = "08:00:00"
+eval_time = "04:00:00"
+cpus_per_task = 4
+mem = "64G"
+gres = "gpu:h200:1"
+gpu_types = ["h200"]
+constraint = ""
+chain_depth = 2
