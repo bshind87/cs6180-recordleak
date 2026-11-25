@@ -46,7 +46,7 @@ CLASS_FEATURE = "a100@80g"  # the 80 GB A100 class (D-036)
 CLASS_MIN_MIB = 70 * 1024  # a job reporting at least this much GPU memory is on the 80 GB class
 SLURM_DEFAULTS = {"partition": GPU_PARTITION, "time": "08:00:00", "eval_time": "04:00:00", "cpus_per_task": 4,
                   "mem": "32G", "constraint": CLASS_FEATURE, "exclude": "", "match_gpu_of": "",
-                  "chain_depth": MAX_TRAIN_DEPTH}
+                  "chain_depth": MAX_TRAIN_DEPTH, "gres": "gpu:a100:1", "gpu_types": ["a100"]}
 
 
 def job_name(kind: str, run_id: str) -> str:
@@ -156,13 +156,13 @@ def slurm_config(repo: Path, run_id: str) -> dict:
     return {**SLURM_DEFAULTS, **cfg}
 
 
-def reference_gpu_mib(run_dir: Path) -> int | None:
-    """GPU memory of the first training job that recorded one (per-job rows under <run>/jobs/)."""
+def reference_gpu(run_dir: Path) -> tuple[str, int] | None:
+    """Device name and memory of the first training job that recorded one (rows under <run>/jobs/)."""
     import pyarrow.parquet as pq
     for p in sorted((run_dir / "jobs").glob("*.parquet")):
-        for row in pq.read_table(p, columns=["job_kind", "gpu_memory_mib"]).to_pylist():
+        for row in pq.read_table(p, columns=["job_kind", "gpu_name", "gpu_memory_mib"]).to_pylist():
             if row["job_kind"] == "train" and row["gpu_memory_mib"]:
-                return int(row["gpu_memory_mib"])
+                return str(row["gpu_name"]), int(row["gpu_memory_mib"])
     return None
 
 
@@ -171,17 +171,24 @@ def request(paths: Paths, slurm: Slurm, run_id: str, kind: str) -> Request:
         return Request("short", (), 1)
     cfg = slurm_config(paths.repo, run_id)
     args = [f"--partition={cfg['partition']}", f"--time={cfg['time'] if kind == 'train' else cfg['eval_time']}",
-            f"--cpus-per-task={cfg['cpus_per_task']}", f"--mem={cfg['mem']}"]
+            f"--cpus-per-task={cfg['cpus_per_task']}", f"--mem={cfg['mem']}", f"--gres={cfg['gres']}"]
     depth = cfg["chain_depth"]
     if cfg["match_gpu_of"]:
         ref = run_id if cfg["match_gpu_of"] == "self" else cfg["match_gpu_of"]
-        mib = reference_gpu_mib(paths.scratch / "runs" / ref)
-        if mib is None and ref == run_id:
+        ref_gpu = reference_gpu(paths.scratch / "runs" / ref)
+        if ref_gpu is None and ref == run_id:
             # The lead's first segment: any A100, and only one queued until it has started, so no later
             # segment can be pinned to a class before the run has one.
             return Request(cfg["partition"], tuple(args), 1)
-        if mib is None:
+        if ref_gpu is None:
             return Request(cfg["partition"], (), depth, False, f"waiting for {ref} to record its GPU")
+        name, mib = ref_gpu
+        if "a100" not in name.lower():
+            # Only the two A100 classes can be pinned here; never guess a request for another type.
+            return Request(cfg["partition"], (), depth, False,
+                           f"{ref} ran on {name!r}; this driver can only follow an A100 class. Set gres and "
+                           "constraint in the config by hand, or rerun the reference on an A100")
+        args[-1] = "--gres=gpu:a100:1"
         if mib >= CLASS_MIN_MIB:
             args.append(f"--constraint={CLASS_FEATURE}")
         else:

@@ -68,6 +68,8 @@ class RunSpec:
     slurm_exclude: str = ""
     slurm_match_gpu_of: str = ""
     slurm_chain_depth: int = 4
+    slurm_gres: str = "gpu:a100:1"
+    slurm_gpu_types: tuple[str, ...] = ("a100",)  # device-name substrings training accepts; empty = any
     extra: dict = field(default_factory=dict)
 
     @property
@@ -115,6 +117,8 @@ def load_run(path: str | os.PathLike) -> RunSpec:
             raise ValueError(f"{path}: {key} = {flat[key]!r} names an unset environment variable")
         flat[key] = (path.parent / expanded).resolve()
     flat["eval_steps"] = tuple(sorted(set(flat.get("eval_steps", ()))))
+    if "slurm_gpu_types" in flat:
+        flat["slurm_gpu_types"] = tuple(flat["slurm_gpu_types"])
     spec = RunSpec(**flat)
     if spec.precision not in ("bf16", "fp16", "fp32"):
         raise ValueError(f"{path}: precision must be bf16, fp16 or fp32")

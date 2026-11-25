@@ -50,6 +50,8 @@ tokenizer = "$RL_SCRATCH/prepared/slice-v1/tokenizer/tokenizer.json"
 
 [slurm]
 # The determinism check compares this run with R0 bit for bit, so it must run on R0's GPU class (D-037).
+# R0 ran on a V100, which the driver cannot follow (A100 classes only), so this run is held until the
+# determinism baseline is rerun on the core runs' GPU type.
 # The chain driver waits until R0 has recorded its GPU; training refuses any other class.
 partition = "gpu"
 time = "01:00:00"

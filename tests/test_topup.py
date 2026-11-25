@@ -144,13 +144,14 @@ def run_config(paths, run, body):
     (d / f"{run}.toml").write_text(body)
 
 
-def job_row(paths, run, mib):
+def job_row(paths, run, mib, name=None):
     import pyarrow as pa
     import pyarrow.parquet as pq
     from recordleak.canary.schema import TABLES
     d = paths.scratch / "runs" / run / "jobs"
     d.mkdir(parents=True, exist_ok=True)
-    row = {"run_id": run, "slurm_job_id": "7", "job_kind": "train", "gpu_memory_mib": mib, "gpu_name": "x"}
+    name = name or ("NVIDIA A100-SXM4-80GB" if mib >= 81920 else "NVIDIA A100-SXM4-40GB")
+    row = {"run_id": run, "slurm_job_id": "7", "job_kind": "train", "gpu_memory_mib": mib, "gpu_name": name}
     pq.write_table(pa.Table.from_pylist([row], schema=TABLES["jobs"].schema), d / "7.parquet")
 
 
@@ -207,3 +208,15 @@ def test_a_lead_run_queues_one_unpinned_segment_then_follows_its_own_class(paths
     later = [e for n, e in s.extras[1:]]
     assert later and all("--exclude=d1028,d1029" in e for e in later)
     assert {n for n, _ in s.submitted[1:]} == {"rl-train-R1", "rl-train-R2"}
+
+
+def test_gres_comes_from_the_config_and_a_non_a100_reference_is_refused(paths):
+    run_config(paths, "R0", '[slurm]\ntime = "01:00:00"\nconstraint = ""\ngres = "gpu:1"\ngpu_types = []\nchain_depth = 1\n')
+    run_config(paths, "R0r", '[slurm]\ntime = "01:00:00"\nmatch_gpu_of = "R0"\nchain_depth = 1\n')
+    s = FakeSlurm()
+    execute(plan(["R0"], paths, s), paths, s)
+    assert "--gres=gpu:1" in s.extras[0][1]
+    job_row(paths, "R0", 32768, name="Tesla V100-SXM2-32GB")  # R0 landed on a V100
+    lines = execute(plan(["R0r"], paths, s), paths, s)
+    assert [n for n, _ in s.submitted] == ["rl-train-R0"], "R0r must not be guessed onto an A100"
+    assert any("can only follow an A100" in l for l in lines)

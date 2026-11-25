@@ -46,8 +46,10 @@ tokenizer = "$RL_SCRATCH/prepared/slice-v1/tokenizer/tokenizer.json"
 
 [slurm]
 # Short and unpinned: R0's number needs no particular class, and an 8-hour, 80 GB-only request waits
-# behind the whole queue (user, 2026-11-24). R0r and R0k follow whichever class R0 gets (match_gpu_of).
+# behind the whole queue (user, 2026-11-24). It asked for any GPU and ran on a V100 (d1027).
 partition = "gpu"
+gres = "gpu:1"
+gpu_types = []
 time = "01:00:00"
 eval_time = "01:00:00"
 cpus_per_task = 4

@@ -207,3 +207,22 @@ def test_a_token_crossing_the_cut_is_refused(world):
     assert text[s:a].strip() and a < e, "the fixture must put a token across the cut"
     with pytest.raises(ValueError, match="crosses the start"):
         _cut(tok, text, a, len(text))
+
+
+def test_the_extraction_benchmark_runs_end_to_end(tmp_path, monkeypatch):
+    """Its plumbing on CPU, with the core model swapped for a tiny one."""
+    import sys
+    from pathlib import Path
+    from recordleak.eval import extraction_bench
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "third_party" / "nanoGPT"))
+    from model import GPT, GPTConfig
+
+    def tiny(dtype, device):
+        torch.manual_seed(0)
+        return GPT(GPTConfig(n_layer=1, n_head=2, n_embd=16, block_size=128, vocab_size=16384, bias=False)).to(dtype).eval()
+
+    monkeypatch.setattr(extraction_bench, "core_model", tiny)
+    extraction_bench.main(["--out", str(tmp_path), "--n-canaries", "10", "--device", "cpu", "--max-prompt", "20"])
+    r = json.loads((tmp_path / "extraction_bench.json").read_text())
+    assert r["probes_per_checkpoint"] == {"train_format": 30, "full_grid": 120}
+    assert r["seconds_per_checkpoint"]["full_grid"] > 0 and "not a measurement" in r["arithmetic_projection"]["note"]

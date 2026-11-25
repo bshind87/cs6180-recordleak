@@ -198,7 +198,8 @@ def test_training_refuses_a_gpu_class_other_than_the_configs(tmp_path):
     check_gpu_class(pinned, "NVIDIA A100-SXM4-80GB", 81920)
     with pytest.raises(RuntimeError, match="asks for a100@80g"):
         check_gpu_class(pinned, "NVIDIA A100-SXM4-40GB", 40960)
-    check_gpu_class(types.SimpleNamespace(slurm_match_gpu_of="", slurm_constraint="", run_dir=tmp_path), "any", 1)
+    check_gpu_class(types.SimpleNamespace(slurm_match_gpu_of="", slurm_constraint="", slurm_gpu_types=(),
+                                          run_dir=tmp_path), "Tesla V100-SXM2-32GB", 32768)  # no types: any card
     follower = types.SimpleNamespace(slurm_match_gpu_of="R0", slurm_constraint="a100@80g", run_dir=tmp_path / "R0r")
     with pytest.raises(RuntimeError, match="not recorded a GPU"):
         check_gpu_class(follower, "NVIDIA A100-SXM4-40GB", 40960)
@@ -221,3 +222,15 @@ def test_a_lead_runs_later_segments_must_stay_on_its_first_class(tmp_path):
     check_gpu_class(lead, "NVIDIA A100-SXM4-40GB", 40960)
     with pytest.raises(RuntimeError, match="needs one class"):
         check_gpu_class(lead, "NVIDIA A100-SXM4-80GB", 81920)
+
+
+
+def test_training_refuses_a_gpu_type_the_config_does_not_accept(tmp_path):
+    """The hole R0 exposed: a hand submission with --gres=gpu:1 must not start a core run on a V100."""
+    import types
+    from recordleak.train.state import check_gpu_class
+    core_lead = types.SimpleNamespace(slurm_match_gpu_of="self", slurm_constraint="", slurm_gpu_types=("a100",),
+                                      run_dir=tmp_path / "R1")
+    with pytest.raises(RuntimeError, match="accepts only"):
+        check_gpu_class(core_lead, "Tesla V100-SXM2-32GB", 32768)
+    check_gpu_class(core_lead, "NVIDIA A100-SXM4-40GB", 40960)  # a first segment on either A100 class is fine
