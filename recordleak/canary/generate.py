@@ -19,6 +19,7 @@ import random
 import re
 import subprocess
 import sys
+import time
 import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
@@ -144,8 +145,32 @@ def _template_words(templates: list[Template]) -> set[str]:
     return words
 
 
+class Progress:
+    """A flushed line every `every` records: where generation is, how fast, and the ETA. It reads only counters
+    the generator keeps anyway, so it cannot change what is generated (tests/test_generate_golden.py).
+    core-v2 ran for hours with no output at all (2026-11-25)."""
+
+    def __init__(self, src: "ValueSource", total: int, every: int, log=None):
+        self.src, self.total, self.every = src, total, every
+        self.log = log or (lambda line: print(line, file=sys.stderr, flush=True))
+        self.done, self.start = 0, time.time()
+        self.reserved = len(src.used_words)
+
+    def record(self, phase: str) -> None:
+        self.done += 1
+        if self.every and (self.done % self.every == 0 or self.done == self.total):
+            elapsed = time.time() - self.start
+            words = len(self.src.used_words) - self.reserved
+            draws = sum(st.draws for st in self.src.stats.values())
+            eta = elapsed / self.done * (self.total - self.done)
+            self.log(f"generate: {self.done:,}/{self.total:,} records ({phase}), {elapsed:,.0f} s elapsed, "
+                     f"{words:,} words accepted, {draws / words if words else float('nan'):.2f} word draws per "
+                     f"accepted word, about {eta:,.0f} s to go")
+
+
 def generate(cfg: Mapping[str, Any], names: NearMissFilter | None = None, places: NearMissFilter | None = None,
-             base_index: BaseIndex | None = None, version: str = "unknown") -> CanarySet:
+             base_index: BaseIndex | None = None, version: str = "unknown", progress_every: int = 500,
+             log=None) -> CanarySet:
     seed = cfg["canary_set"]["seed"]
     rng = random.Random(seed)
     primary = primary_settings(cfg)
@@ -202,6 +227,8 @@ def generate(cfg: Mapping[str, Any], names: NearMissFilter | None = None, places
     pool_by_id = {p.pool_id: p for p in pools}
     blocks: list[Block] = []
     canaries: list[Record] = []
+    plan = filler_plan(pairs, templates, cfg["family"]["target_size"])
+    progress = Progress(src, sum(len(p.blocks) for p in pairs) * len(FORMATS) + sum(plan.values()), progress_every, log)
     for pair in pairs:
         for block in pair.blocks:
             blocks.append(block)
@@ -210,15 +237,16 @@ def generate(cfg: Mapping[str, Any], names: NearMissFilter | None = None, places
                 fields = make_fields(block.arms.entropy, pool, block.arm)
                 canaries.append(Record(f"C{len(canaries) + 1:05d}", block.block_id, fmt, pair.template_ids[fmt],
                                        fields, render_all(fields, pair.template_ids, fmt), gen_info))
+                progress.record("canaries")
 
     fillers: list[Record] = []
-    plan = filler_plan(pairs, templates, cfg["family"]["target_size"])
     for tid in sorted(plan):
         t = tmap[tid]
         for _ in range(plan[tid]):
             fields = make_fields(primary, None, "filler")
             fillers.append(Record(f"F{len(fillers) + 1:06d}", None, t.format, tid, fields,
                                   render_all(fields, {t.format: tid}, t.format), gen_info))
+            progress.record("fillers")
 
     raise_if(validate_canary_set(blocks, templates, pools, canaries, fillers, primary))
     stats = {kind: s.as_dict() for kind, s in src.stats.items()}

@@ -15,3 +15,6 @@ docs/*.pdf
 .pytest_cache/
 *.egg-info/
 logs/
+
+# Claude Code personal settings (the read-only cluster hook is wired here)
+.claude/settings.local.json

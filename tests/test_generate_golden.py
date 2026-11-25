@@ -54,3 +54,12 @@ def test_the_cached_windows_give_the_same_verdict_and_entry():
             c = nearmiss.normalize(gen.draw(rng, syllables))
             got = f._edit_distance(c)
             assert (None if got is None else (got.rule, got.entry)) == _reference_edit_distance(f, c), c
+
+
+def test_progress_lines_change_nothing_and_reach_the_end(tmp_path):
+    """A line per record, and the output still byte-identical: progress reads counters, never the RNG."""
+    lines = []
+    assert golden(tmp_path, progress_every=1, log=lines.append) == GOLDEN
+    total = int(GOLDEN["counts"].split()[0]) + int(GOLDEN["counts"].split()[2])
+    assert len(lines) == total and lines[-1].startswith(f"generate: {total:,}/{total:,} records (fillers)")
+    assert "word draws per accepted word" in lines[-1] and "s to go" in lines[-1]

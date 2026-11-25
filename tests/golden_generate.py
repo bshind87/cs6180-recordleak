@@ -44,13 +44,13 @@ def synthetic_index():
     return build_index([digits, words], [6, 10], width=18, min_len=4)
 
 
-def golden(out: Path, names_filter_kwargs: dict | None = None) -> dict[str, str]:
+def golden(out: Path, names_filter_kwargs: dict | None = None, **generate_kwargs) -> dict[str, str]:
     """Generate the golden set into `out`; return the SHA-256 of each output file and of the draw stats."""
     cfg = tomllib.loads(CONFIG.read_text())
     kw = names_filter_kwargs or {}
     names = NearMissFilter(synthetic_list(1, 4_000), **kw)
     places = NearMissFilter(synthetic_list(2, 12_000), **kw)
-    cs = generate(cfg, names, places, synthetic_index(), version="golden")
+    cs = generate(cfg, names, places, synthetic_index(), version="golden", **generate_kwargs)
     out.mkdir(parents=True, exist_ok=True)
     hashes = {}
     for name, rows in (("blocks", cs.blocks), ("templates", cs.templates), ("pools", cs.pools),
