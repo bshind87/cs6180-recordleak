@@ -2,7 +2,8 @@
 # Pinned by type: every H200 is one SKU (d4052-d4055), so both runs of the pair get one class without
 # match_gpu_of, and neither waits for the other to start (D-045, D-046).
 # Batch 256 windows in one pass, learning rate 1e-3 to 1e-4 on warmup-stable-decay with linear decay
-# (D-025, D-042, D-048). Corpus id core-v1 is the build of canary set core-v2 (the frequency arm cut, D-047).
+# (D-025, D-042, D-048). Corpus id core-v2 is the build of canary set core-v3, with the frequency arm
+# restored, on the prepared base core-v1 (D-051). Fallback: corpus core-v1 with canaries core-v2 (D-047).
 
 [run]
 run_id = "R4"
@@ -11,11 +12,11 @@ seed = 2
 data_order_seed = 2
 
 [data]
-tokens = "$RL_SCRATCH/corpora/core-v1/core-v1-B/tokens_train.bin"
+tokens = "$RL_SCRATCH/corpora/core-v2/core-v2-B/tokens_train.bin"
 window_len = 1025
 pad_id = 1
-placements = "$RL_SCRATCH/corpora/core-v1/core-v1-B/placements.parquet"
-spans = "$RL_SCRATCH/corpora/core-v1/core-v1-B/spans.json"
+placements = "$RL_SCRATCH/corpora/core-v2/core-v2-B/placements.parquet"
+spans = "$RL_SCRATCH/corpora/core-v2/core-v2-B/spans.json"
 
 [model]
 n_layer = 12
@@ -47,7 +48,7 @@ eval_schedule = "core"
 eval_log_points = 0
 
 [eval]
-canaries = "$RL_DURABLE/canaries/core-v2"
+canaries = "$RL_DURABLE/canaries/core-v3"
 tokenizer = "$RL_SCRATCH/prepared/core-v1/tokenizer/tokenizer.json"
 
 [slurm]

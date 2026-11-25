@@ -6,7 +6,7 @@
 # Writes $RL_DURABLE/checks/bm_exposure_<dtype>/bm_exposure.json, rewritten every 64 canaries, so a
 # job that hits its time limit still reports what it measured. seff afterwards for host memory.
 #SBATCH --job-name=rl-bm
-#SBATCH --partition=gpu-short
+#SBATCH --partition=gpu   # gpu-short allows 1 GPU per user; BM sat 10 hours pending there (D-051)
 #SBATCH --gres=gpu:h200:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1

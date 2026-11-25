@@ -4,9 +4,12 @@
 #   -> canary set (durable) -> corpora A and B with the invariant tests -> durable copies
 #     mkdir -p logs && sbatch --mem=8G --time=01:00:00 slurm/corpus.sbatch slice
 #     mkdir -p logs && sbatch slurm/corpus.sbatch core
+#     mkdir -p logs && sbatch slurm/corpus.sbatch core-v2
 #     mkdir -p logs && sbatch --mem=16G --time=02:00:00 slurm/corpus.sbatch pilot
 # The pilot (P1, D-021) reuses the core's prepared base (tokenizer, base text, background, base-text
 # index), truncated to its first 200M training tokens, with its own canary set (configs/pilot.toml).
+# core-v2 (D-051) reuses the same prepared base whole, with canary set core-v3 (the frequency arm
+# restored, configs/core-v3.toml). corpus core-v1 (canary set core-v2) stays as the fallback.
 # Each step is skipped when its manifest already exists, so a rerun resumes where a job stopped.
 # The canary set goes to $RL_DURABLE/canaries/<set id> and is never overwritten. The build refuses a
 # set generated against a different base-text index.
@@ -25,16 +28,17 @@ source "$SLURM_SUBMIT_DIR/slurm/common.sh"
 require_env
 job_header
 
-NAME=${1:?usage: sbatch slurm/corpus.sbatch <slice|core|pilot>}
+NAME=${1:?usage: sbatch slurm/corpus.sbatch <slice|core|core-v2|pilot>}
 PREP_FROM=""
 MAX_TRAIN=""
+CORPUS_ID="$NAME-v1"
 case "$NAME" in
   slice) SHARDS="013"; TRAIN=5000000; VAL=500000; CANARY_CONFIG=configs/slice.toml; MULTIPLE=64 ;;
   core)  SHARDS="000 001 002"; TRAIN=1000000000; VAL=10000000; CANARY_CONFIG=configs/core.toml; MULTIPLE=512 ;;
+  core-v2) PREP_FROM="core-v1"; CORPUS_ID="core-v2"; CANARY_CONFIG=configs/core-v3.toml; MULTIPLE=512 ;;
   pilot) PREP_FROM="core-v1"; MAX_TRAIN=200000000; CANARY_CONFIG=configs/pilot.toml; MULTIPLE=512 ;;
-  *) die "unknown corpus $NAME (slice, core or pilot)" ;;
+  *) die "unknown corpus $NAME (slice, core, core-v2 or pilot)" ;;
 esac
-CORPUS_ID="$NAME-v1"
 SEED=1
 PLACEMENT_SEED=1
 RAW="$RL_SCRATCH/raw/fineweb_edu_10BT"
@@ -56,10 +60,10 @@ SET_ID=$("$PY" -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb
 CANARIES="$RL_DURABLE/canaries/$SET_ID"
 
 if [[ -n "$PREP_FROM" ]]; then
-  # The pilot builds nothing of its own before the canaries: it uses the core's prepared base.
+  # The pilot and core-v2 build nothing of their own before the canaries: they use the core's prepared base.
   PREP="$RL_SCRATCH/prepared/$PREP_FROM"
   BASE="$RL_SCRATCH/base/$PREP_FROM"
-  [[ -f "$PREP/prepare_manifest.json" ]] || die "$PREP is not prepared yet: run 'corpus.sbatch $(echo $PREP_FROM | cut -d- -f1)' first"
+  [[ -f "$PREP/prepare_manifest.json" ]] || die "$PREP is not prepared yet: run 'corpus.sbatch ${PREP_FROM%-v1}' first"
 else
 echo "== fetch $SHARDS"
 "$PY" -I scripts/fetch_fineweb.py --out "$RAW" --shards $SHARDS

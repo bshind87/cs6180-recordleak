@@ -6,6 +6,13 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** D-051: the frequency arm restored.
+  - **`configs/core-v3.toml`:** core-v2's layout plus the frequency arm, under a new id. 744 pairs, 5,952 canaries, 34,432 fillers, 124,464 canary occurrences per corpus; record fraction about 0.145 by arithmetic over about 1,096,192 windows. A test pins these figures and was seen to fail under five deliberate breakages.
+  - **Preset `corpus.sbatch core-v2`** builds it on the prepared base `core-v1`, skipping fetch, split and prepare. R1 to R6 now point at corpus `core-v2` and canaries `core-v3`.
+  - **12135557** (corpus `core-v1`, canaries `core-v2`) runs on as the fallback. Its canary step started 11:15 ET.
+  - **BM** sat 10 hours pending on `gpu-short` (1 GPU per user) and was moved by the user to `gpu`, H200; pending. `bm_exposure.sbatch` now requests `gpu`.
+  - L-24 retired; MFU recorded as a ratio only (design.md §5); L-19 says the coverage is mostly our background's. 203 tests pass.
+
 - **2026-11-25.** D-050: deterministic mode stays on, each core run is one job, the third seed is restored.
   - **Measured** (user, H200): TPd 394 ms/step, TPn 355; 256 windows in one pass, no OOM. The extraction benchmark: 11.26 s per checkpoint, 39.60 s for the grid, peak 3.4 GiB.
   - **Core prepare finished:** 1,124,098,338 training tokens, background 2.0025%; validation 11.2M tokens at 2.01%. 6-digit coverage 0.5977 (1.31 bits); 10-digit 2.36e-05. The job (12128099) hit its 8-hour limit in the canary step and was resubmitted as 12135557 with a 24-hour limit, now the core preset's default.
@@ -29,7 +36,7 @@ Newest first. One or two lines per entry: what changed, never a result that was 
   - **Core corpus build** running as 12128099 (core-v2).
 - **2026-11-25.** D-046: the core runs use H200.
   - **H200 checks** (user's report): `env_check` clean (139.8 GiB, 132 SMs, bf16, one visible device). `attn_probe` with every SDPA backend allowed in deterministic mode and bit-identical; flash fastest at 0.081 s per pass. Both started within 4 minutes of submission, against a day pending for an A100.
-  - **D-047, the tripwire applied:** frequency arm cut and core 2 × {A, B}. Core set `core-v2`: 648 pairs, 5,184 canaries, 34,816 fillers, record fraction 0.151 by arithmetic. L-24 and L-25 added.
+  - **D-047, the tripwire applied:** frequency arm cut and core 2 × {A, B}. Core set `core-v2`: 648 pairs, 5,184 canaries, 34,816 fillers, record fraction 0.151 by arithmetic (0.134 over the measured split's windows, D-050). L-24 and L-25 added.
   - **Determinism check on H200:** new baseline R0b, with R0r and R0k on the same type.
   - **Scripts:** probes and benchmarks moved to H200. 188 tests pass locally.
 - **2026-11-24. R0 ran end to end** (user's report from Explorer).
@@ -119,10 +126,10 @@ Newest first. One or two lines per entry: what changed, never a result that was 
 - field order balanced across templates (D-004);
 - template-family sizes made up with fillers (D-010);
 - the entropy arm (D-005, D-008, D-013);
-- ~~the frequency arm~~, cut by the 11-19 tripwire (D-047);
+- the frequency arm (D-009), cut by the 11-19 tripwire (D-047) and restored (D-051);
 - the phase arm, with `early` vs `middle` as its primary comparison (D-025).
 
-**Four core runs:** 2 seeds × {A, B} at one model size, on H200 (D-020, D-022, D-046, D-047). The third seed is deferred.
+**Six core runs:** 3 seeds × {A, B} at one model size, on H200 (D-020, D-022, D-046, D-050). D-047 cut the third seed; D-050 restored it.
 
 **Questions answered from those runs**
 - **Unknown 1:** the repetition threshold for each format, and sibling interference through template-family size.
@@ -196,7 +203,7 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 | When | Question | Evidence | Default if the evidence is clear |
 |---|---|---|---|
 | Decided 2026-11-25 | 3 × {A, B} or 2 × {A, B}? | The tripwire (D-040), then TPd at 394 ms/step (about 28 minutes per run by arithmetic) | 2 × {A, B} (D-047), then **3 × {A, B} restored** (D-050): R5 and R6, same corpora. |
-| Now, while the core corpus job (12135557) is in its canary step | Restore the frequency arm? | It was cut for compute (D-047), which no longer binds. Restoring it needs a new canary set id and a new build; the prepared base is reused | Pending the user. |
+| Decided 2026-11-25 | Restore the frequency arm? | It was cut for compute (D-047), which no longer binds | **Restored** (D-051): canary set `core-v3`, corpus `core-v2`, built after 12135557 finishes. Corpus `core-v1` (canaries `core-v2`) is the fallback. |
 | Before P1 | The pilot's size and levels | Proposed, awaiting the user: the core's prepared base truncated to its first 200M training tokens (about 195k windows, 762 steps); core arm at 128, 256 and 512 repetitions, one block per field order at `mid` (12 pairs, 96 canaries, `configs/pilot.toml`); record fraction 0.094 by arithmetic | At 200M tokens a 512-level segment spans about 1.5 steps, so two copies of one canary rarely share a batch; at 100M they often would, which is a different dose. |
 | After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512, and the loss curve | **If the curve is flat at every level,** the named levers, in order: the insurance levels 256 and 512 already in the ladder; then halving the batch to 128 windows, which doubles the steps and each occurrence's share of its gradient (D-048, L-26). Decided from P1, not improvised later. **If the loss curve misbehaves,** look at the learning rate first (1e-3 is on the high side for 46M parameters, D-048), before the data pipeline. |
 | Thu 2026-11-19 | **Tripwire:** has R0 produced its one number? (D-040) | R0's number came on 2026-11-24 | **Fired.** Both cuts applied (D-047). |

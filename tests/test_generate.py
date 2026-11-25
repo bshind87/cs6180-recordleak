@@ -175,6 +175,33 @@ def test_core_config_matches_d021_budget():
     assert all(n >= 0 for n in plan.values())
 
 
+
+def core_v3_counts(cfg):
+    pairs = layout(cfg)
+    fillers = sum(filler_plan(pairs, build_templates(), cfg["family"]["target_size"]).values())
+    return pairs, fillers, 4 * sum(p.blocks[0].rep_level for p in pairs)
+
+
+def test_core_v3_restores_the_frequency_arm():
+    """D-021's full per-side budget, the frequency arm restored (D-051), under an id never used before."""
+    cfg = tomllib.loads((ROOT / "configs" / "core-v3.toml").read_text())
+    assert cfg["canary_set"]["id"] not in ("core-v1", "core-v2")
+    pairs, fillers, occurrences = core_v3_counts(cfg)
+    by_arm = Counter(p.blocks[0].arm for p in pairs)
+    assert by_arm == {"core": 384 + 24, "entropy": 192, "frequency": 96, "phase": 48}
+    for arm in by_arm:
+        orders = Counter(p.blocks[0].field_order for p in pairs if p.blocks[0].arm == arm)
+        assert len(set(orders.values())) == 1, (arm, orders)
+    pools = Counter(p.blocks[0].arms.frequency.target_shared_count for p in pairs if p.blocks[0].arm == "frequency")
+    assert pools == {4: 48, 16: 48}
+    # The figures D-051 records: 744 pairs, 34,432 fillers, 124,464 canary occurrences per corpus.
+    assert (len(pairs), fillers, occurrences) == (744, 34_432, 124_464)
+    # Everything but the frequency arm is core-v2's layout (configs/core.toml, the fallback).
+    v2 = tomllib.loads((ROOT / "configs" / "core.toml").read_text())
+    assert [a for a in cfg["arm"] if a["name"] != "frequency"] == v2["arm"]
+    assert {k: v for k, v in cfg.items() if k not in ("arm", "canary_set")} == \
+        {k: v for k, v in v2.items() if k not in ("arm", "canary_set")}
+
 def test_cli_requires_blocklists(tmp_path):
     with pytest.raises(SystemExit):
         gen_mod.main(["--config", str(ROOT / "configs" / "slice.toml"), "--out", str(tmp_path)])

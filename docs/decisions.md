@@ -13,6 +13,32 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-051 · 2026-11-25 · The frequency arm is restored: canary set core-v3, corpus core-v2
+
+Partly supersedes D-047, which cut the frequency arm under D-040's tripwire. D-050 restored the third seed; this entry restores the arm.
+
+**Decision.**
+- **The core canary set becomes `core-v3`** (`configs/core-v3.toml`): `core-v2`'s layout plus the frequency arm as it was in `core-v1` (2 fields × 2 shared counts × 8 levels × 3 blocks, at `mid`).
+  - **By arithmetic from the layout** (a test pins these): 744 pairs, 5,952 canaries, 34,432 fillers, and 124,464 canary occurrences per corpus. Over about 1,096,192 windows the record fraction is about 0.145.
+  - **The id is new** so neither `core-v1` nor `core-v2` can be reused by the build's skip-if-exists logic.
+- **Built as corpus `core-v2`** on the prepared base `core-v1` (`corpus.sbatch core-v2`). Tokenizer, base text, background and base-text index are unchanged, so prepare is not rerun.
+- **Job 12135557 runs on as the fallback:** corpus `core-v1` with canary set `core-v2`. `core-v3` is generated after it finishes.
+- **R1 to R6 read corpus `core-v2` and canaries `core-v3`.** To fall back, point them at corpus `core-v1` and canaries `core-v2`.
+- **L-24 is retired.** Sub-question 2 is again "once entropy, position and frequency are controlled", as the proposal states.
+- **The background is not changed** (D-050's evidence: it causes most of the 6-digit coverage). It would mean rerunning prepare and rebuilding every later step, to recover about 0.9 bits per secret. L-19 states the cost and the fix for a future version.
+
+**Alternatives considered.**
+- **Cancelling 12135557 and generating `core-v3` in its place.** Rejected: it leaves no built corpus if `core-v3` fails.
+- **Running the two in parallel.** They read one prepared base and write different directories, so it is possible. The user chose to run them in sequence.
+
+**Reasoning.**
+- **D-047's cut was for compute,** and compute no longer binds: a core run trains in about 28 minutes (D-050).
+- **D-040's rule was mechanical** so the cut would not be argued under time pressure. Undoing it after measurement is a different case: the pressure it guarded against is gone, and the cost is a canary generation and a build, not GPU time.
+
+**Driven by.** User (2026-11-25), on the assistant's recommendation.
+
+---
+
 ## D-050 · 2026-11-25 · Deterministic mode stays on; each core run is one job; the third seed is restored
 
 Settles D-037's open setting and partly undoes D-047 (the third seed only). The frequency arm is not restored by this entry.

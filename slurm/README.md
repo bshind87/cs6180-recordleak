@@ -77,11 +77,11 @@ Three runs of one config at one seed, all on H200 (D-046): R0b (the baseline), R
 - `sbatch slurm/attn_probe.sbatch` (`gpu-short`, about a minute). Does R0's attention path run in
   deterministic mode? For each SDPA backend it reports whether the backward is allowed, whether two
   identical passes give bit-identical gradients, and a rough time per pass.
-- `sbatch slurm/bm_exposure.sbatch` (`gpu-short`, bf16) and `sbatch slurm/bm_exposure.sbatch fp32`: BM,
+- `sbatch slurm/bm_exposure.sbatch` (`gpu`, bf16) and `sbatch slurm/bm_exposure.sbatch fp32`: BM,
   the exposure search on an untrained core-size model, 5,952 canaries. Results go to
   `$RL_DURABLE/checks/bm_exposure_<dtype>/bm_exposure.json`, rewritten every 64 canaries, so a time-out
-  keeps what it measured. If `gpu-short` refuses a 2-hour limit, submit with `--time` at its maximum;
-  the partial report is still valid.
+  keeps what it measured. It requests `gpu`, not `gpu-short`: `gpu-short` allows
+  one GPU per user, and BM sat 10 hours pending there. A time-out still leaves a valid partial report.
 
 ### Throughput segments (D-037)
 
@@ -101,6 +101,15 @@ slurm/topup.sh --submit P1                                   # train, then evalu
 ```
 The preset reuses the core's tokenizer, base text, background and base-text index, truncated to the first
 200M training tokens, and refuses to run until `RL_SCRATCH/prepared/core-v1` exists.
+
+### The core corpus with the frequency arm (D-051)
+
+After the `core` job (the fallback: corpus `core-v1`, canaries `core-v2`) has finished:
+```bash
+sbatch slurm/corpus.sbatch core-v2   # canary set core-v3, then corpus core-v2, on prepared/core-v1
+```
+It skips fetch, split and prepare, and refuses until `RL_SCRATCH/prepared/core-v1` exists. R1 to R6 read
+corpus `core-v2`. To fall back, point their `[data]` paths at `core-v1` and `[eval] canaries` at `core-v2`.
 
 `canaries.sbatch` still works for generating a canary set on its own; it needs the base-index directory
 from a prepared base as its second argument.
