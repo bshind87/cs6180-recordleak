@@ -189,3 +189,21 @@ def test_unknown_slurm_keys_are_refused(paths):
     run_config(paths, "R0", '[slurm]\ntime = "01:00:00"\nconstriant = ""\n')
     with pytest.raises(ValueError, match="unknown"):
         plan(["R0"], paths, FakeSlurm())
+
+
+def test_a_lead_run_queues_one_unpinned_segment_then_follows_its_own_class(paths):
+    """D-045: the lead's first segment may take any A100, but alone, so no later segment is pinned before
+    the run has a class; its partner waits for the lead. Once the lead has started, both follow it."""
+    run_config(paths, "R1", '[slurm]\ntime = "08:00:00"\nmatch_gpu_of = "self"\nchain_depth = 4\n')
+    run_config(paths, "R2", '[slurm]\ntime = "08:00:00"\nmatch_gpu_of = "R1"\nchain_depth = 4\n')
+    s = FakeSlurm()
+    lines = execute(plan(["R1", "R2"], paths, s), paths, s)
+    assert [n for n, _ in s.submitted] == ["rl-train-R1"]
+    assert not any(a.startswith(("--constraint", "--exclude")) for a in s.extras[0][1])
+    assert any("R2" in l and "waiting for R1" in l for l in lines)
+    job_row(paths, "R1", 40960)  # the lead landed on the 40 GB class
+    s.jobs = [Job(j.job_id, j.name, j.partition, "RUNNING") for j in s.jobs]
+    execute(plan(["R1", "R2"], paths, s), paths, s)
+    later = [e for n, e in s.extras[1:]]
+    assert later and all("--exclude=d1028,d1029" in e for e in later)
+    assert {n for n, _ in s.submitted[1:]} == {"rl-train-R1", "rl-train-R2"}

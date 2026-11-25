@@ -13,6 +13,36 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-045 · 2026-11-24 · Each core pair runs on one A100 class, and different pairs may use different classes
+
+Supersedes the core-wide hardware rule of D-026 and D-036 (all core runs on one GPU type). Precision, deterministic mode and the torch and CUDA builds stay core-wide.
+
+**Decision.**
+- **What must match.** Both runs of a pair run on one class, and so does every segment and the evaluation of each run. Across pairs, the class may differ: the 80 GB class (d1028, d1029) or the 40 GB class (d1026).
+- **How the driver does it.**
+  - The lead run of a pair has `match_gpu_of = "self"`. Its first segment takes any A100 and is queued alone, so no later segment is pinned before the run has a class.
+  - Once it has recorded its GPU, its later segments and its evaluation follow it.
+  - The partner has `match_gpu_of = "<lead>"`, and waits until the lead has recorded its class.
+  - Training refuses any other class at start.
+- **Recorded:** `runs.gpu_class`, either `a100-80gb` or `a100-40gb`. It must match within a pair, and every core run must state one.
+- **Analysed.** If pairs end up on both classes, the analysis reports pair-level results grouped by class. With three pairs there is no power to test a class effect, so the report is descriptive. Clustering by class is worth a sentence; no clustering is evidence that the relaxation was harmless.
+- **Throughput** is measured on each class a pair may use, if that is cheap. The two classes differ in memory bandwidth by specification, even at equal SM count.
+- **Stated as limitation L-23.**
+
+**Evidence.** The `gpu` queue on 2026-11-24 (D-044): about 190 pending jobs, every A100 node occupied. The 40 GB class adds 3 cards to the 80 GB class's 8: 11 in all, about 37% more.
+
+**Alternatives considered.** Keeping all six core runs on the 80 GB class. A fixed assignment of one pair to the 40 GB class.
+
+**Reasoning.**
+- **Queue contention, not throughput, is now the binding constraint.**
+- **Every pairwise comparison stays within one class.** That covers A against B, bits stored against the paired run, and the swapped exposure.
+- **Hardware differences between pairs land where seed-to-seed variation already lands,** in the confidence intervals across seeds.
+- **The cost:** a partner starts only after its lead's first job has started, so a pair can never be split across classes.
+
+**Driven by.** User (2026-11-24), on the assistant's recommendation, adding the class report and the limitation.
+
+---
+
 ## D-044 · 2026-11-24 · Slurm resources come from each run's config; short runs are not pinned to 80 GB
 
 Narrows D-036's "every GPU job runs on the 80 GB class" to the runs whose results need it.

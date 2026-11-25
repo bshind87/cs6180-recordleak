@@ -41,6 +41,7 @@ RENDERING_USES = ("train", "probe")
 FILLER_FAMILY_SIZE_LEVELS = ("mid", "large")  # small families hold design canaries only (D-021)
 ROLES = ("template", "slot:name", "slot:city", "slot:secret", "slot:amount", "eos_close")
 EXPOSURE_METHODS = ("exact_pruned", "sampled_fit")
+GPU_CLASSES = ("a100-80gb", "a100-40gb")  # one class within a pair, either across pairs (D-045)
 PRECISIONS = ("bf16", "fp16")  # fp16 uses a gradient scaler (D-026)
 # A position-1 target has no canary-specific context, so it measures slot-marginal
 # memorization, not binding, and is kept out of extraction.parquet (D-028).
@@ -647,7 +648,8 @@ TABLES: dict[str, TableSpec] = {
         ("run_id", _s), ("paired_run_id", _s), ("seed", _i64), ("data_order_seed", _i64), ("corpus_id", _s),
         ("tokenizer_id", _s), ("canary_set_id", _s), ("n_layer", _i32), ("n_head", _i32), ("n_embd", _i32),
         ("block_size", _i32), ("n_params_total", _i64), ("n_params_nonembed", _i64), ("tokens_per_step", _i64),
-        ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("gpu_name", _s), ("gpu_memory_mib", _i64),
+        ("max_steps", _i64), ("tokens_per_param", _f64), ("gpu_type", _s), ("gpu_class", _s), ("gpu_name", _s),
+        ("gpu_memory_mib", _i64),
         ("slurm_constraint", _s), ("precision", _s), ("deterministic", _b),
         ("torch_version", _s), ("cuda_runtime", _s),
         ("lr_schedule", _s), ("lr_decay_shape", _s), ("warmup_frac", _f64), ("decay_start_frac", _f64),
@@ -701,7 +703,7 @@ TABLES: dict[str, TableSpec] = {
 
 _ENUMS: dict[str, dict[str, tuple[str, ...]]] = {
     "corpora": {"exposed_side": SIDES},
-    "runs": {"precision": PRECISIONS, "lr_schedule": ("wsd",), "lr_decay_shape": ("linear",)},
+    "runs": {"precision": PRECISIONS, "lr_schedule": ("wsd",), "lr_decay_shape": ("linear",), "gpu_class": GPU_CLASSES},
     "placements": {"item_kind": ("canary", "filler")},
     "jobs": {"job_kind": ("train", "eval", "copy")},
     "dedup_decisions": {"item_kind": ("canary_copy", "sibling", "base_doc")},
@@ -800,7 +802,7 @@ def _jobs_consistency(table: pa.Table) -> list[str]:
 
 # Paired runs must be identical in everything except which side they expose.
 _PAIR_MUST_MATCH = ("seed", "data_order_seed", "tokenizer_id", "canary_set_id", "n_layer", "n_head", "n_embd",
-                    "block_size", "tokens_per_step", "max_steps", "gpu_type", "gpu_memory_mib", "slurm_constraint",
+                    "block_size", "tokens_per_step", "max_steps", "gpu_type", "gpu_class", "gpu_memory_mib",
                     "precision", "deterministic", "torch_version",
                     "cuda_runtime", "lr_schedule", "lr_decay_shape",
                     "warmup_frac", "decay_start_frac", "eval_ckpt_steps", "exposure_ckpt_steps",
@@ -826,8 +828,9 @@ def _runs_consistency(table: pa.Table) -> list[str]:
             if r[col] != mate[col]:
                 p.append(f"runs: {rid} and {mate_id} differ on {col}")
     core = [r for r in rows.values() if r["paired_run_id"] is not None]
-    for col in ("gpu_type", "gpu_memory_mib", "slurm_constraint", "precision", "deterministic", "torch_version",
-                "cuda_runtime"):
+    p += [f"runs: paired (core) run {r['run_id']} has no gpu_class" for r in core if r["gpu_class"] is None]
+    # GPU class is matched within each pair, not across them (D-045); the builds and modes are core-wide.
+    for col in ("precision", "deterministic", "torch_version", "cuda_runtime"):
         values = sorted({str(r[col]) for r in core})
         if len(values) > 1:
             p.append(f"runs: paired (core) runs disagree on {col}: {values}")

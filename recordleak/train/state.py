@@ -130,13 +130,17 @@ CLASS_MIN_MIB = 70 * 1024  # at least this much GPU memory: the 80 GB A100 class
 def check_gpu_class(spec, gpu_name: str, gpu_mib: int) -> None:
     """Refuse to train on a GPU other than the one the run config asks for, however the job was submitted.
 
-    `match_gpu_of = "R0"`: the same device string as the first training job R0 recorded. Otherwise
-    `constraint = "a100@80g"`: an 80 GB card."""
+    `match_gpu_of = "R0"`: the same device string as the first training job R0 recorded.
+    `match_gpu_of = "self"`: the same as this run's own earlier segments; a first segment takes any A100.
+    Otherwise `constraint = "a100@80g"`: an 80 GB card."""
     ref = getattr(spec, "slurm_match_gpu_of", "")
     if ref:
-        names = sorted({r["gpu_name"] for p in sorted((spec.run_dir.parent / ref / "jobs").glob("*.parquet"))
+        ref_dir = spec.run_dir if ref == "self" else spec.run_dir.parent / ref
+        names = sorted({r["gpu_name"] for p in sorted((ref_dir / "jobs").glob("*.parquet"))
                         for r in pq.read_table(p, columns=["job_kind", "gpu_name"]).to_pylist()
                         if r["job_kind"] == "train" and r["gpu_name"]})
+        if not names and ref == "self":
+            return  # the run's first segment: it sets the class its later segments and partner follow
         if not names:
             raise RuntimeError(f"match_gpu_of = {ref!r}, but {ref} has not recorded a GPU yet")
         if gpu_name not in names:

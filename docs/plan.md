@@ -6,6 +6,10 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-24.** D-045: each core pair on one A100 class, either class across pairs.
+  - The lead's first segment takes any A100, alone; its later segments, evaluation and partner follow it (`match_gpu_of = "self"` and `= "<lead>"`).
+  - `runs.gpu_class` is matched per pair; precision, deterministic mode and builds stay core-wide. The old core-wide GPU test now checks the allowed classes instead.
+  - L-23 added; pair-level results to be reported by class. 180 tests pass locally; two deliberate breakages of the lead mechanism each failed its test.
 - **2026-11-24.** D-044: Slurm resources come from each run's `[slurm]` config section, and training checks its GPU class at start.
   - **The queue,** as the user reported it: about 190 jobs pending on `gpu`, every A100 node occupied. R0 sat at positions 140 to 149; its reason was `Priority` with 8 hours and 80 GB only, and `None` at 1 hour, unpinned.
   - **The R0 configs:** R0 is 1 hour, any A100, one segment. R0r and R0k follow R0's class through `match_gpu_of`.
@@ -165,7 +169,7 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 | With the exposure benchmark | How many log-spaced evaluation checkpoints before 1/8 of training? | Measured evaluation cost per checkpoint, which exposure dominates, so it is decided together with the benchmark result | Must satisfy: a checkpoint at each phase-window boundary (D-025); the every-1/32 tail for the decline analysis; early spacing dense enough to resolve first appearance at the highest repetition levels; and a total bounded by measured evaluation cost, which is the binding constraint. |
 | Mon 2026-11-30 | Is pruned exposure working? (D-040) | BM on an untrained core-size model with the full canary count, then exposure on real checkpoints | If not: results rest on extraction, bits stored, role loss and the per-field results; exposure is reported at the final checkpoint only, or not at all, as a limitation. |
 | Once the SSA list is in place | Do the final accepted counts change D-032? | `scripts/accepted_space.py` with complete lists | D-032 stands unless the counts reverse it; the counts are reported either way. Never loosen the filter (D-024). |
-| R0 week | Keep deterministic mode on for the core runs? (D-037) | Two short core-size segments on `gpu-short`, one with deterministic mode on and one with it off. R0's slice model is about 5M parameters against 46M in the core, so its cost need not carry over. | Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-12-05 (D-039). Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. The measured cost and both batches' projected finish dates go in the progress log either way. |
+| R0 week | Keep deterministic mode on for the core runs? (D-037) | Two short core-size segments on `gpu-short`, one with deterministic mode on and one with it off, on each A100 class a pair may use (D-045), if the 40 GB class is not too contended to be cheap. R0's slice model is about 5M parameters against 46M in the core, so its cost need not carry over. | Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-12-05 (D-039). Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. The measured cost and both batches' projected finish dates go in the progress log either way. |
 | In R0 | Does `--signal` reach the job? | A test submission with `--signal`, read from the job log; no Research Computing ticket | The resume path works without it; a signal only shortens the work lost. |
 
 ---

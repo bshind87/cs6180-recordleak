@@ -10,6 +10,9 @@ Resources come from each run's config (`configs/runs/<run>.toml`, section `[slur
 limits for training and evaluation, CPUs, memory, GPU class and chain depth. A run without a config gets
 the core defaults: `gpu`, 8 hours, the 80 GB A100 class, a chain four deep. `match_gpu_of = "R0"` puts a
 run on whichever class R0's first job actually got, and the run waits until R0 has recorded it.
+`match_gpu_of = "self"` (D-045, the lead run of a core pair): the first segment takes any A100 and is
+queued alone; once it has recorded its GPU, every later segment and the evaluation follow that class.
+The partner names the lead.
 
     slurm/topup.sh --sbatch-args train R0k   # the sbatch options a run would get, for a hand submission
 
@@ -169,17 +172,22 @@ def request(paths: Paths, slurm: Slurm, run_id: str, kind: str) -> Request:
     cfg = slurm_config(paths.repo, run_id)
     args = [f"--partition={cfg['partition']}", f"--time={cfg['time'] if kind == 'train' else cfg['eval_time']}",
             f"--cpus-per-task={cfg['cpus_per_task']}", f"--mem={cfg['mem']}"]
+    depth = cfg["chain_depth"]
     if cfg["match_gpu_of"]:
-        ref = cfg["match_gpu_of"]
+        ref = run_id if cfg["match_gpu_of"] == "self" else cfg["match_gpu_of"]
         mib = reference_gpu_mib(paths.scratch / "runs" / ref)
+        if mib is None and ref == run_id:
+            # The lead's first segment: any A100, and only one queued until it has started, so no later
+            # segment can be pinned to a class before the run has one.
+            return Request(cfg["partition"], tuple(args), 1)
         if mib is None:
-            return Request(cfg["partition"], (), cfg["chain_depth"], False, f"waiting for {ref} to record its GPU")
+            return Request(cfg["partition"], (), depth, False, f"waiting for {ref} to record its GPU")
         if mib >= CLASS_MIN_MIB:
             args.append(f"--constraint={CLASS_FEATURE}")
         else:
             nodes = slurm.nodes_with_feature(CLASS_FEATURE)
             if not nodes:
-                return Request(cfg["partition"], (), cfg["chain_depth"], False,
+                return Request(cfg["partition"], (), depth, False,
                                f"{ref} is on the 40 GB class but no {CLASS_FEATURE} nodes were found to exclude")
             args.append(f"--exclude={','.join(nodes)}")
     else:
@@ -187,7 +195,7 @@ def request(paths: Paths, slurm: Slurm, run_id: str, kind: str) -> Request:
             args.append(f"--constraint={cfg['constraint']}")
         if cfg["exclude"]:
             args.append(f"--exclude={cfg['exclude']}")
-    return Request(cfg["partition"], tuple(args), cfg["chain_depth"])
+    return Request(cfg["partition"], tuple(args), depth)
 
 
 def _held(slurm: Slurm, kind: str, run_id: str) -> int:

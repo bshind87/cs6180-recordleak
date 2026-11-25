@@ -207,3 +207,17 @@ def test_training_refuses_a_gpu_class_other_than_the_configs(tmp_path):
     check_gpu_class(follower, "NVIDIA A100-SXM4-40GB", 40960)  # same class as R0, even though not 80 GB
     with pytest.raises(RuntimeError, match="needs one class"):
         check_gpu_class(follower, "NVIDIA A100-SXM4-80GB", 81920)
+
+
+def test_a_lead_runs_later_segments_must_stay_on_its_first_class(tmp_path):
+    import types
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from recordleak.train.state import check_gpu_class
+    lead = types.SimpleNamespace(slurm_match_gpu_of="self", slurm_constraint="a100@80g", run_dir=tmp_path / "R1")
+    check_gpu_class(lead, "NVIDIA A100-SXM4-40GB", 40960)  # first segment: any A100
+    (lead.run_dir / "jobs").mkdir(parents=True)
+    pq.write_table(pa.table({"job_kind": ["train"], "gpu_name": ["NVIDIA A100-SXM4-40GB"]}), lead.run_dir / "jobs" / "1.parquet")
+    check_gpu_class(lead, "NVIDIA A100-SXM4-40GB", 40960)
+    with pytest.raises(RuntimeError, match="needs one class"):
+        check_gpu_class(lead, "NVIDIA A100-SXM4-80GB", 81920)

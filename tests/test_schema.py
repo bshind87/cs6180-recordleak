@@ -269,7 +269,8 @@ def test_pair_phase_mismatch_is_flagged(canary_set):
 
 def run_row(run_id, paired, **kw):
     row = empty_row("runs")
-    row.update(run_id=run_id, paired_run_id=paired, seed=1, gpu_type="A100-80GB", gpu_memory_mib=81920, precision="bf16",
+    row.update(run_id=run_id, paired_run_id=paired, seed=1, gpu_type="A100-80GB", gpu_class="a100-80gb",
+               gpu_memory_mib=81920, precision="bf16",
                deterministic=True, lr_schedule="wsd", lr_decay_shape="linear")
     row.update(kw)
     return row
@@ -287,11 +288,14 @@ def test_pair_precision_mismatch_is_flagged():
     assert any("core) runs disagree on precision" in p for p in found)
 
 
-def test_core_runs_across_seeds_must_share_gpu_type():
-    t = table("runs", [run_row("R1", "R2"), run_row("R2", "R1"),
-                       run_row("R3", "R4", seed=2, gpu_type="V100-16GB"),
-                       run_row("R4", "R3", seed=2, gpu_type="V100-16GB")])
-    assert any("disagree on gpu_type" in p for p in validate_table("runs", t))
+def test_core_runs_across_seeds_must_be_on_an_allowed_a100_class():
+    """Superseded rule (D-026/D-036: one GPU type for all core runs) replaced by D-045: pairs may differ in
+    A100 class, but nothing outside the two A100 classes, and a core run must state its class."""
+    v100 = dict(seed=2, gpu_type="V100-16GB", gpu_class="v100-16gb", gpu_memory_mib=16384)
+    t = table("runs", [run_row("R1", "R2"), run_row("R2", "R1"), run_row("R3", "R4", **v100), run_row("R4", "R3", **v100)])
+    assert any("gpu_class has values ['v100-16gb']" in p for p in validate_table("runs", t))
+    unstated = table("runs", [run_row("R1", "R2", gpu_class=None), run_row("R2", "R1", gpu_class=None)])
+    assert any("no gpu_class" in p for p in validate_table("runs", unstated))
 
 
 def test_core_runs_must_share_torch_build():
@@ -306,10 +310,14 @@ def test_core_runs_must_share_deterministic_mode():
     assert any("disagree on deterministic" in p for p in validate_table("runs", t))
 
 
-def test_core_runs_must_share_gpu_memory():
-    t = table("runs", [run_row("R1", "R2", gpu_memory_mib=81920), run_row("R2", "R1", gpu_memory_mib=81920),
-                       run_row("R3", "R4", gpu_memory_mib=40960), run_row("R4", "R3", gpu_memory_mib=40960)])
-    assert any("disagree on gpu_memory_mib" in p for p in validate_table("runs", t))
+def test_pairs_may_differ_in_gpu_class_but_partners_may_not():
+    """D-045: each pair on one class, either class across pairs."""
+    forty = dict(gpu_type="A100-40GB", gpu_class="a100-40gb", gpu_memory_mib=40960)
+    t = table("runs", [run_row("R1", "R2"), run_row("R2", "R1"), run_row("R3", "R4", **forty), run_row("R4", "R3", **forty)])
+    assert validate_table("runs", t) == []
+    split = table("runs", [run_row("R1", "R2"), run_row("R2", "R1", **forty)])
+    found = validate_table("runs", split)
+    assert any("differ on gpu_class" in p for p in found) and any("differ on gpu_memory_mib" in p for p in found)
 
 
 def job_row(job_id, memory, kind="train", run_id="R1", uuid=None, start=None, end=None):
