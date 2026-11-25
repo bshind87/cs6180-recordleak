@@ -13,6 +13,26 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-048 · 2026-11-25 · Core batch of 256 windows; learning rate 1e-3 to 1e-4
+
+**Decision.**
+- **Batch:** 256 windows per optimizer step, about 262k tokens, in one forward pass if it fits on an H200. That is about 3,800 steps over 1B training tokens.
+  - The throughput segments (TPd, TPn) use exactly this configuration, so their figure transfers, and they record peak GPU memory.
+  - If 256 does not fit in one pass, both the segments and the core runs move to 128 × 2 accumulation together.
+- **Learning rate:** peak 1e-3, floor 1e-4, on warmup–stable–decay with linear decay (D-025, D-042).
+- **The core runs' evaluation checkpoints are computed from their step count at start** (`eval_schedule = "core"`). The number of log-spaced points before 1/8 stays undecided until the exposure benchmark (plan.md), and training refuses to start while it is unset.
+
+**Alternatives considered.** 512 windows per step: about 1,900 steps, so half the optimizer updates and coarser onset timing (L-22).
+
+**Reasoning.**
+- **More steps, finer timing.** In a single epoch, more steps means more updates and finer timing of memorization onset.
+- **The learning rate is a convention, not a measurement.** 1e-3 is on the high side for a 46M-parameter model, and the stable phase holds it for most of training. If the pilot's loss curve misbehaves, the learning rate is the first thing to examine, before the data pipeline.
+- **Batch size sets the absolute level of the dose–response curve, not the format comparison** (L-26). One occurrence is 1/256 of its step's averaged gradient. Every run uses the same batch, so this cannot confound formats, but the curve's position is partly a function of this choice.
+
+**Driven by.** User (2026-11-25), accepting the assistant's recommendation, adding the batch-size limitation and the pilot fallback.
+
+---
+
 ## D-047 · 2026-11-25 · The tripwire fired: the frequency arm is cut, and the core is 2 × {A, B}
 
 Applies D-040's tripwire. R0 produced its number on 2026-11-24, after the 2026-11-19 deadline.

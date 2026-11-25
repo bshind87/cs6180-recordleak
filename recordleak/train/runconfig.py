@@ -42,6 +42,8 @@ class RunSpec:
     batch_size: int
     gradient_accumulation_steps: int
     eval_steps: tuple[int, ...]
+    # [checkpoints] eval_schedule = "core": computed from max_steps at start (schedule.core_eval_steps)
+    # instead of listed. eval_log_points = 0 means not decided yet, and a core run refuses to start.
     lr_decay_shape: str = "linear"
     bias: bool = False
     dropout: float = 0.0
@@ -55,6 +57,8 @@ class RunSpec:
     deterministic: bool = True
     resume_every_minutes: float = 30.0
     resume_every_steps: int = 0  # tests only: checkpoint every N steps instead of by wall clock
+    eval_schedule: str = ""
+    eval_log_points: int = 0
     canaries: Path | None = None  # [eval]: the canary set evaluation reads
     tokenizer: Path | None = None  # [eval]: tokenizer.json of the prepared base
     # [slurm]: what each job asks Slurm for (read by the chain driver), and the GPU class training checks
@@ -162,3 +166,16 @@ def require_hard_kill_semantics() -> None:
     would add a graceful path the guarantee must not depend on (D-027), so its presence is an error."""
     if signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL:
         raise RuntimeError("a SIGTERM handler is installed; resume must not depend on a graceful stop")
+
+
+def evaluation_steps(spec: RunSpec, max_steps: int) -> list[int]:
+    """The run's evaluation checkpoints, for training and evaluation alike."""
+    if spec.eval_schedule == "core":
+        if spec.eval_log_points < 1:
+            raise SystemExit(f"{spec.run_id}: eval_log_points is not decided yet (it is set with the exposure "
+                             "benchmark, plan.md); refusing to train on a placeholder schedule")
+        from recordleak.train.schedule import core_eval_steps
+        return core_eval_steps(max_steps, spec.eval_log_points, spec.decay_start_frac)
+    if spec.eval_schedule:
+        raise SystemExit(f"{spec.run_id}: unknown eval_schedule {spec.eval_schedule!r}")
+    return sorted(spec.eval_steps)

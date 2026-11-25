@@ -1,8 +1,9 @@
 # TPn: a core-size throughput segment, deterministic mode off (D-037), on H200 (D-046). With TPd it
 # measures what deterministic mode costs at core size. Tokens per second is in jobs.parquet and the log.
-# Slice corpus A only because its tokens are at hand: content does not affect speed. One epoch of the
-# slice is 5,376 windows / 64 per step = 84 steps. Micro-batch 32 sets the throughput; the core batch
-# size and learning rate are not decided yet, and the two accumulation steps here are not a choice of them.
+# The core runs' own configuration (D-048): 256 windows per step in one pass, no accumulation, so the
+# figure transfers. Slice corpus A only because its tokens are at hand: content does not affect speed.
+# One epoch of the slice is 5,376 windows / 256 = 21 steps; read per-step times from the log, skipping
+# the first few. TRAIN_DONE records the peak GPU memory, which says whether 256 fits in one pass.
 
 [run]
 run_id = "TPn"
@@ -24,12 +25,12 @@ n_embd = 512
 vocab_size = 16384
 
 [optim]
-learning_rate = 6e-4
-min_lr = 6e-5
+learning_rate = 1e-3
+min_lr = 1e-4
 warmup_frac = 0.02
 decay_start_frac = 0.8
-batch_size = 32
-gradient_accumulation_steps = 2
+batch_size = 256
+gradient_accumulation_steps = 1
 
 [system]
 device = "cuda"
@@ -39,7 +40,7 @@ deterministic = false
 
 [checkpoints]
 resume_every_minutes = 30
-eval_steps = [84]
+eval_steps = [21]
 
 [slurm]
 # Submitted by hand, training only: see slurm/README.md.

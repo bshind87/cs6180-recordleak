@@ -37,8 +37,8 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.distributed import init_process_group, destroy_process_group
 
 from model import GPTConfig, GPT
-from recordleak.train.runconfig import (build_loader, load_run, require_hard_kill_semantics, test_kill_point,
-                                        test_step_delay)
+from recordleak.train.runconfig import (build_loader, evaluation_steps, load_run, require_hard_kill_semantics,
+                                        test_kill_point, test_step_delay)
 from recordleak.train.schedule import wsd_lr
 from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, check_gpu_class, eval_ckpt_path, file_sha256, load_resume,
                                     merge_job_rows, save_fp16, save_resume, set_rng_state, state_sha256, write_job_row,
@@ -142,7 +142,7 @@ if device_type == 'cuda':
 # recordleak: every window once, in the seed's order; the batch for a step depends only on the step
 loader = build_loader(spec)
 max_iters = loader.n_steps
-eval_steps = set(spec.eval_steps)
+eval_steps = set(evaluation_steps(spec, max_iters))
 assert all(0 < s <= max_iters for s in eval_steps), f"evaluation steps must lie in 1..{max_iters}"
 def get_batch(step):
     x, y, occurrences = loader.batch(step)
@@ -291,5 +291,7 @@ merge_job_rows(run_dir, outputs / 'jobs.parquet')
 write_marker(run_dir / TRAIN_DONE, {
     'run_id': spec.run_id, 'final_step': iter_num, 'state_sha256': state_sha256(raw_model, optimizer),
     'final_fp16_sha256': file_sha256(run_dir / FINAL_FP16),
+    # recordleak: measured, so whether a batch fits in one pass is never assumed
+    'peak_gpu_mib': torch.cuda.max_memory_allocated() // 2**20 if device_type == 'cuda' else None,
 })
 print(f"training complete at step {iter_num}; wrote {run_dir / TRAIN_DONE}")

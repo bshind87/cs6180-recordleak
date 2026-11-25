@@ -6,8 +6,13 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** D-048: core batch 256 windows, learning rate 1e-3 to 1e-4.
+  - **TPd and TPn** now use exactly the core configuration: 256 windows in one pass, the core learning rate, and peak GPU memory recorded in `TRAIN_DONE`.
+  - **Core configs R1 to R4 written.** Each pair is pinned to H200 by type, so neither run waits for the other (a single SKU needs no `match_gpu_of`). The evaluation schedule is computed from the step count. Two settings stay explicit until decided: `eval_log_points` (with BM) and `deterministic` (with TPd and TPn).
+  - L-26 added. The pilot fallback is named in the decision points. 199 tests pass.
 - **2026-11-25.** The top-up driver was `Killed` on the login node right after submitting R0b (12128152), cause not known.
-  - **It is light:** importing it costs 15.6 MiB on the laptop, with no torch, numpy or pyarrow (pyarrow loads only for `match_gpu_of`). Its own memory is an unlikely cause; a login-session limit or watchdog has not been ruled out.
+  - **It is light:** importing it costs 15.6 MiB on the laptop, with no torch, numpy or pyarrow (pyarrow loads only for `match_gpu_of`).
+  - **Not memory,** measured on the login node: a plan-only run peaked at 15,360 KB and exited 0. The session has no memory limit (`memory.max` is `max`; 27 MB in use). The kill was environmental, probably the login-node watchdog or a transient while `sbatch` waited on a scheduler with about 250 pending jobs; not confirmed.
   - **It now prints each submission as it happens.** A new test kills it after 1, 3 and 5 submissions, reruns it, and checks the jobs and their chaining match one uninterrupted call. 193 tests pass.
   - **Core corpus build** running as 12128099 (core-v2).
 - **2026-11-25.** D-046: the core runs use H200.
@@ -179,7 +184,7 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 | When | Question | Evidence | Default if the evidence is clear |
 |---|---|---|---|
 | Decided 2026-11-25 | 3 × {A, B} or 2 × {A, B}? | The tripwire (D-040) | 2 × {A, B} (D-047). The third seed comes back only if measured throughput leaves room by 2026-12-05. |
-| After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512 | If nothing does: stop and redesign the ladder or the model size before building the core corpora |
+| After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512, and the loss curve | **If the curve is flat at every level,** the named levers, in order: the insurance levels 256 and 512 already in the ladder; then halving the batch to 128 windows, which doubles the steps and each occurrence's share of its gradient (D-048, L-26). Decided from P1, not improvised later. **If the loss curve misbehaves,** look at the learning rate first (1e-3 is on the high side for 46M parameters, D-048), before the data pipeline. |
 | Thu 2026-11-19 | **Tripwire:** has R0 produced its one number? (D-040) | R0's number came on 2026-11-24 | **Fired.** Both cuts applied (D-047). |
 | When R0 writes its first evaluation checkpoint | How long does copy-off through `xfer` take? (D-041) | A timed copy of one real evaluation checkpoint through `xfer`, extrapolated to the full set | If the full set takes many hours, copy-off starts before compute ends, run by run, from the per-run copies already in `RL_DURABLE`. The measured figure goes in the progress log. |
 | Before the core canary set is generated | Are 6-digit secrets still adequate after the base-text filter? (D-043) | 6-digit coverage of the full training split plus background, from the base-text index, reported with the core generation | Undecided until measured. On shard 013 (190M GPT-2 tokens) it is 6.53%, about 0.10 bits per secret. The full split is about five times larger. |

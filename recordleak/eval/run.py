@@ -25,7 +25,7 @@ import torch
 from recordleak.canary.schema import TABLES, Record, Template, raise_if, read_jsonl, validate_table
 from recordleak.corpus.tokenizer import load as load_tokenizer
 from recordleak.eval.extraction import build_probes, exposure_history, score
-from recordleak.train.runconfig import RunSpec, load_run
+from recordleak.train.runconfig import RunSpec, evaluation_steps, load_run
 from recordleak.train.state import FINAL_FP16, TRAIN_DONE, eval_ckpt_path, write_marker
 
 EVAL_DONE = "EVAL_DONE"
@@ -75,7 +75,7 @@ def evaluate(spec: RunSpec, device: str | None = None) -> dict:
     probes = build_probes(tok, canaries, templates)
     tokens_per_step = spec.windows_per_step * spec.block_size
 
-    checkpoints = {s: eval_ckpt_path(run_dir, s) for s in spec.eval_steps}
+    checkpoints = {s: eval_ckpt_path(run_dir, s) for s in evaluation_steps(spec, final_step)}
     checkpoints.setdefault(final_step, run_dir / FINAL_FP16)
     rows = []
     for step, path in sorted(checkpoints.items()):

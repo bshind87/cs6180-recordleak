@@ -277,7 +277,7 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 - **Checkpoints** (D-022, D-025, D-027). Two kinds, both written atomically (temporary file, then rename):
   - **Resume checkpoint** (`resume.pt`). One file per run: model, optimizer, gradient scaler, the next step and all RNG states. The loader needs nothing else, since its batch is a function of the step. It is written every `resume_every_minutes`, never at the final step, and only the latest is kept.
   - **Evaluation checkpoints** (`ckpt/step_<step>.pt`, 9-digit step). Model weights only, in fp16, all kept. Checkpoint *s* holds the weights after *s* optimizer steps.
-    - **Schedule:** log-spaced up to 1/8 of training, then every 1/32 through the final step. That is 28 checkpoints after 1/8 (5/32 through 32/32), plus the log-spaced ones before it. Their count is decided together with the exposure benchmark (plan.md).
+    - **Schedule:** log-spaced up to 1/8 of training, then every 1/32 through the final step. For core runs it is computed from the step count at start (`recordleak/train/schedule.py`, `eval_schedule = "core"`), with the log-spaced points halving down from 1/8. That is 28 checkpoints after 1/8 (5/32 through 32/32), plus the log-spaced ones before it. Their count is decided together with the exposure benchmark (plan.md).
     - **Phase checkpoints** come on top: at the end of the `early` and `middle` windows, plus 1/64, 1/32, 1/16 and 1/8 of training after each, wherever those fall before decay starts.
     - None of this depends on the Slurm wall-clock limit.
   - **Completion.** The final fp16 weights (`final_fp16.pt`), `outputs/occurrences.parquet`, `outputs/train_loss.parquet` and `outputs/jobs.parquet` are written first. `TRAIN_DONE` comes last, holding the final step, the SHA-256 of the full final model and optimizer state, and the SHA-256 of the final weights file.
@@ -468,6 +468,7 @@ These are properties of the design, stated here so they are not first discovered
 - **L-22. Onset resolution is coarse at high repetition.** A canary with *r* repetitions is seen once every 1/*r* of training. At 128, that is more often than any feasible checkpoint schedule, so onset cannot be resolved to a single occurrence. It is reported as an interval: the `seen_reps` at the last checkpoint before the canary becomes extractable, and at the first one where it is. Onset is exact only where checkpoints are denser than occurrences. The analysis never collapses the interval to a midpoint or any other point estimate. Plots and models use both ends.
 - **L-23. Pairs may run on different A100 classes.** A deliberate trade against queue time (D-045), not an oversight. Every pairwise comparison stays within one class, so class differences between pairs land in seed-to-seed variation. With so few pairs a class effect cannot be tested; pair-level results are reported grouped by class, and whether they cluster is stated either way. While every core pair runs on H200 (D-046), this is moot.
 - **L-24. Frequency is not controlled.** The frequency arm was cut (D-047). The field hierarchy is controlled for entropy and position only, and value sharing (D-009) is not studied.
+- **L-26. Batch size sets the level of the dose–response curve.** One occurrence is 1/256 of its step's averaged gradient (D-048). Batch size is the same in every run, so it cannot confound the format comparison, but the absolute position of the curve is partly a function of that choice, and smaller batches would give each occurrence more influence. The direction of the effect on memorization reported in the literature is to be cited from a checked source in the write-up.
 - **L-25. Two seeds.** The core is 2 × {A, B} (D-047), so seed-to-seed variation rests on two pairs and intervals across seeds are wide.
 
 ---
@@ -509,6 +510,6 @@ Checked against proposal revision 4. The rev 1 and rev 2 list is in this file's 
 | §5, §8, appendix: twins "never inserted" | Each side's blocks are inserted in the other corpus; "unexposed" is relative to a corpus (D-020) |
 | §5: repetition ladder 1 to 128 | Plus insurance levels 256 and 512 (D-021) |
 | §7: "scored exhaustively at six digits"; onset at "fixed log-spaced intervals" | Pruned exact exposure at 4 checkpoints, sampled elsewhere; log-spaced then linear checkpoints (D-022) |
-| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-25; L-11 retired (§8) |
+| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-26; L-11 retired (§8) |
 | No phase arm; no learning-rate schedule stated | Phase arm and warmup–stable–decay schedule (D-025) |
 | Unknowns 3 and 4: "deferred; one run", promoted if time allows; §11 result 1, "the deduplication result" † | Both runs dropped. Unknown 3 is answered by the filter analysis only, so §11's first result is what the filter removes from sibling records, not whether a deduplicated corpus memorizes less (D-038, L-21) |
