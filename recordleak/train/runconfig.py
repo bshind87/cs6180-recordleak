@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import subprocess
 import time
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -151,13 +152,73 @@ def test_kill_point(point: str, step: int) -> None:
         os.kill(os.getpid(), signal.SIGKILL)
 
 
-def test_step_delay() -> None:
-    """Determinism check only (D-037). RL_TEST_STEP_SLEEP_S=<seconds> sleeps after every step, so a short
-    run outlasts its Slurm time limit and is killed by it mid-run, at a point nobody chose. Sleeping
-    changes no number the run computes."""
-    delay = os.environ.get("RL_TEST_STEP_SLEEP_S")
-    if delay:
-        time.sleep(float(delay))
+def parse_slurm_duration(text: str) -> int:
+    """A Slurm duration as seconds, in any form Slurm accepts or prints (`squeue -o %L`): MM, MM:SS,
+    HH:MM:SS, D-HH, D-HH:MM, D-HH:MM:SS. Anything else (UNLIMITED, INVALID, NOT_SET) is an error."""
+    text = text.strip()
+    days, _, rest = text.rpartition("-") if "-" in text else ("0", "", text)
+    try:
+        d, parts = int(days), [int(x) for x in rest.split(":")]
+    except ValueError:
+        raise ValueError(f"not a Slurm duration: {text!r}") from None
+    if "-" in text:   # D-HH, D-HH:MM, D-HH:MM:SS
+        if not 1 <= len(parts) <= 3:
+            raise ValueError(f"not a Slurm duration: {text!r}")
+        h, m, s = (parts + [0, 0])[:3]
+    elif len(parts) == 1:
+        h, m, s = 0, parts[0], 0
+    elif len(parts) == 2:
+        h, m, s = 0, parts[0], parts[1]
+    elif len(parts) == 3:
+        h, m, s = parts
+    else:
+        raise ValueError(f"not a Slurm duration: {text!r}")
+    return ((d * 24 + h) * 60 + m) * 60 + s
+
+
+def slurm_seconds_left(job_id: str | None = None) -> int:
+    """Seconds until Slurm's time limit ends this job, from Slurm itself."""
+    job_id = job_id or os.environ.get("SLURM_JOB_ID")
+    if not job_id:
+        raise RuntimeError("RL_TEST_PACE needs a Slurm job: there is no time limit to pace against")
+    out = subprocess.run(["squeue", "-h", "-j", job_id, "-o", "%L"], capture_output=True, text=True, check=True)
+    return parse_slurm_duration(out.stdout)
+
+
+class StepPacer:
+    """Determinism check only (D-037). RL_TEST_PACE=<factor> sleeps after every step so the job's remaining
+    steps would take <factor> times the time Slurm has left it. Slurm's time limit then kills it mid-run, at a
+    point nobody chose, wherever the hardware's own step time lies: the delay is derived from the limit, not
+    guessed. With factor 2 the kill lands near the middle of the remaining steps. Sleeping changes no number
+    the run computes. Every way the pacing could test nothing is an error, never a silent no-op."""
+
+    def __init__(self, spec, env=os.environ, seconds_left=slurm_seconds_left, sleep=time.sleep, log=print):
+        factor = env.get("RL_TEST_PACE", "")
+        self.factor = float(factor) if factor else 0.0
+        self.spec, self._left, self._sleep, self._log = spec, seconds_left, sleep, log
+        self.delay: float | None = None
+        if self.factor and self.factor <= 1:
+            raise ValueError(f"RL_TEST_PACE={factor}: at a factor of 1 or less the run can finish before its limit")
+        if self.factor and not spec.resume_every_steps:
+            raise ValueError("RL_TEST_PACE is for the determinism check's killed run (resume_every_steps set); "
+                             f"{spec.run_id} checkpoints by wall clock")
+
+    def __call__(self, iter_num: int, max_iters: int) -> None:
+        if not self.factor:
+            return
+        if self.delay is None:
+            left, steps_left = self._left(), max_iters - iter_num
+            if left <= 0 or steps_left <= 0:
+                raise RuntimeError(f"cannot pace: {left} s and {steps_left} steps left")
+            self.delay = self.factor * left / steps_left
+            kill_step = iter_num + int(steps_left / self.factor)
+            last_ckpt = kill_step // self.spec.resume_every_steps * self.spec.resume_every_steps
+            if last_ckpt <= iter_num:
+                raise RuntimeError(f"the kill would land near step {kill_step}, before the first resume checkpoint "
+                                   f"after step {iter_num} (every {self.spec.resume_every_steps}): it would test nothing")
+            self._log(f"test pacing (D-037): {self.delay:.3f} s per step from {left} s left and {steps_left} steps; "
+                      f"Slurm should kill this job near step {kill_step}, after the checkpoint at step {last_ckpt}")
+        self._sleep(self.delay)
 
 
 def require_hard_kill_semantics() -> None:

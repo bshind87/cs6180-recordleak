@@ -6,6 +6,16 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** The determinism check on H200 (user's report).
+  - **R0b and R0r** both completed, 29 s each; their comparison can run alone (`det_check.sbatch repeat`).
+  - **R0k was never killed:** it ran 38 s inside its 3-minute limit, and the chained second job found `TRAIN_DONE` after 7 s. A 1 s sleep over 336 steps would take at least 336 s, so the sleep was not in effect in that job; the route is not known. The resume half tested nothing, and the comparison as written would have passed it.
+  - **Fixed:**
+    - the comparison now fails as not tested unless the resumed run has a training job that started from a resume checkpoint;
+    - the fixed sleep is replaced by `RL_TEST_PACE`, which sets the per-step delay from the time Slurm has left the job (read with `squeue`), so the kill lands mid-run on any card;
+    - pacing that could test nothing is refused.
+    Each was seen to fail under deliberate breakage (10 mutations). 229 tests pass.
+  - **Not failures:** 12127878, 12127879, 12127884 and 12127885 (two `env_check`, two `attn_probe`) show FAILED at 00:00:00 on 2026-11-24/25. They are the user's rejected H200 submissions from before `--constraint=` was added, not runs.
+
 - **2026-11-25.** D-051: the frequency arm restored.
   - **`configs/core-v3.toml`:** core-v2's layout plus the frequency arm, under a new id. 744 pairs, 5,952 canaries, 34,432 fillers, 124,464 canary occurrences per corpus; record fraction about 0.145 by arithmetic over about 1,096,192 windows. A test pins these figures and was seen to fail under five deliberate breakages.
   - **Preset `corpus.sbatch core-v2`** builds it on the prepared base `core-v1`, skipping fetch, split and prepare. R1 to R6 now point at corpus `core-v2` and canaries `core-v3`.

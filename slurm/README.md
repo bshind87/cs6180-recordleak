@@ -54,21 +54,32 @@ Run `conda deactivate` first, then sync the repo (step 1) and `sbatch slurm/test
 Three runs of one config at one seed, all on H200 (D-046): R0b (the baseline), R0r (a repeat) and R0k
 (killed and resumed). R0 ran on a V100 and cannot be the baseline for the core runs' type.
 1. `slurm/topup.sh --submit R0b R0r` trains the baseline and the repeat like any run.
-2. R0k is killed by a real Slurm time limit, so its two jobs are submitted by hand:
+2. R0k is killed by a real Slurm time limit, so its two jobs are submitted by hand. First move aside any
+   earlier R0k that finished without being killed (it has `TRAIN_DONE`, so a new job would exit at once):
+   `mv "$RL_SCRATCH/runs/R0k" "$RL_SCRATCH/runs/R0k.unkilled-<jobid>"`. Then:
    ```bash
    ARGS=$(slurm/topup.sh --sbatch-args train R0k)
    J=$(sbatch --parsable --job-name=rl-train-R0k $ARGS --time=00:03:00 \
-         --export=ALL,RL_TEST_STEP_SLEEP_S=1 slurm/train.sbatch R0k)
+         --export=ALL,RL_TEST_PACE=2 slurm/train.sbatch R0k)
    sbatch --dependency=afterany:$J --job-name=rl-train-R0k $ARGS slurm/train.sbatch R0k
    ```
-   The later `--time` overrides the config's. The first job sleeps a second after each step, so it
-   outlasts its 3-minute limit and Slurm kills it mid-run (SIGTERM, then SIGKILL; training installs no
-   SIGTERM handler and refuses to run with one). The second job resumes from the last checkpoint, every
-   25 steps, with no sleep. Check that `sacct -j $J` says `TIMEOUT`, and that the second job's log says
-   `Resuming training ... at step N` with N above 0. If N is 0, the kill came before the first
-   checkpoint: rerun with a longer limit. On an H200 the run may be fast enough that 3 minutes covers
-   it even with the sleep; if `sacct` shows `COMPLETED`, raise `RL_TEST_STEP_SLEEP_S`.
-3. When all three have `TRAIN_DONE`: `sbatch slurm/det_check.sbatch`. The report, in
+   The later `--time` overrides the config's. `RL_TEST_PACE=2` makes the first job sleep after each step
+   so that its remaining steps would take twice the time Slurm has left it, read from `squeue` at the first
+   step. The kill then lands near the middle of the run on any card, at a point nobody chose. Slurm sends
+   SIGTERM, then SIGKILL; training installs no SIGTERM handler and refuses to run with one. Training
+   refuses the pacing if the kill would land before the first resume checkpoint (every 25 steps), and if
+   there is no Slurm job to read a limit from. Never `export RL_TEST_PACE` in the login shell:
+   `--export=ALL` would carry it into the second job.
+   Check three things:
+   - the first job's log has a `test pacing (D-037): ... near step N` line in its first seconds;
+   - `sacct -j $J` says `TIMEOUT`;
+   - the second job's log says `Resuming training ... at step N` with N above 0.
+
+   The comparison checks it too: if R0k never resumed, it reports the resume comparison as not tested, and fails.
+   The first attempt (2026-11-25) used a fixed 1 s sleep. It finished in 38 s, never killed, which a 1 s sleep
+   over 336 steps cannot do: the sleep was not in effect in that job, by a route not yet known.
+3. `sbatch slurm/det_check.sbatch repeat` compares R0b and R0r alone, as soon as both have finished.
+   When all three have `TRAIN_DONE`: `sbatch slurm/det_check.sbatch`. The report, in
    `$RL_DURABLE/checks/det_check.json`, gives the first differing step and its size (absolute,
    relative, float32 ULPs) for each pair. Resume is compared only if R0b and R0r are identical.
 

@@ -5,7 +5,8 @@ known location and size:
 - a visible loss difference at step 3 must be reported with its size;
 - runs that differ only in run_id must count as identical;
 - if the two uninterrupted runs differ, the resume comparison must not be interpreted, even when the
-  resumed run happens to match the baseline.
+  resumed run happens to match the baseline;
+- a "resumed" run that was never killed matches the baseline trivially, so it must fail as not tested.
 """
 
 from __future__ import annotations
@@ -29,8 +30,10 @@ def losses():
     return [float(np.float32(v)) for v in 5 - np.linspace(0, 2, STEPS) + rng.normal(0, 0.01, STEPS)]
 
 
-def make_run(path, run_id, loss=None, weights_bump=None, sha="s" * 64):
+def make_run(path, run_id, loss=None, weights_bump=None, sha="s" * 64, job_starts=None):
     (path / "outputs").mkdir(parents=True)
+    if job_starts is not None:
+        write_jobs(path, job_starts)
     (path / "ckpt").mkdir()
     loss = loss or losses()
     pq.write_table(pa.Table.from_pylist([{"run_id": run_id, "step": s, "loss": l, "lr": 1e-3}
@@ -49,9 +52,29 @@ def make_run(path, run_id, loss=None, weights_bump=None, sha="s" * 64):
     return path
 
 
+def write_jobs(run, starts):
+    rows = [{"run_id": "R0k", "slurm_job_id": str(i), "job_kind": "train", "node": "d4052", "gpu_name": "NVIDIA H200",
+             "gpu_uuid": f"GPU-{i}", "gpu_memory_mib": 143771, "slurm_constraint": "type:h200",
+             "torch_version": "2.5.1+cu121", "cuda_runtime": "12.1", "numpy_version": "2.5.4",
+             "start_time": None, "last_update_time": None, "start_step": s, "last_checkpoint_step": s,
+             "tokens_per_sec": None} for i, s in enumerate(starts)]
+    pq.write_table(pa.Table.from_pylist(rows, schema=TABLES["jobs"].schema), run / "outputs" / "jobs.parquet")
+
+
 def test_runs_differing_only_in_run_id_are_identical(tmp_path):
-    r = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r"), make_run(tmp_path / "c", "R0k"))
+    r = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r"),
+                          make_run(tmp_path / "c", "R0k", job_starts=(0, 150)))
     assert r["passed"] and r["determinism"]["identical"] and r["resume"]["identical"]
+    assert r["resume"]["evidence"]["resumed_at"] == [150]
+
+
+@pytest.mark.parametrize("starts", [None, (0,), (150,), (0, STEPS)], ids=["no-jobs", "never-killed", "no-first-job", "resumed-at-end"])
+def test_a_resumed_run_that_never_resumed_fails_as_not_tested(tmp_path, starts):
+    """R0k on H200, 2026-11-25: it finished inside its limit, was never killed, and matched R0b trivially."""
+    r = determinism_check(make_run(tmp_path / "a", "R0"), make_run(tmp_path / "b", "R0r"),
+                          make_run(tmp_path / "c", "R0k", job_starts=starts))
+    assert r["determinism"]["identical"] and not r["passed"]
+    assert "not_tested" in r["resume"] and not r["resume"]["evidence"]["resumed"]
 
 
 def test_a_one_ulp_difference_late_in_training_is_located_and_sized(tmp_path):

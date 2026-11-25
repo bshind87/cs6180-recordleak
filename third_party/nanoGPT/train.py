@@ -38,7 +38,7 @@ from torch.distributed import init_process_group, destroy_process_group
 
 from model import GPTConfig, GPT
 from recordleak.train.runconfig import (build_loader, evaluation_steps, load_run, require_hard_kill_semantics,
-                                        test_kill_point, test_step_delay)
+                                        test_kill_point, StepPacer)
 from recordleak.train.schedule import wsd_lr
 from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, check_gpu_class, eval_ckpt_path, file_sha256, load_resume,
                                     merge_job_rows, save_fp16, save_resume, set_rng_state, state_sha256, write_job_row,
@@ -142,6 +142,7 @@ if device_type == 'cuda':
 # recordleak: every window once, in the seed's order; the batch for a step depends only on the step
 loader = build_loader(spec)
 max_iters = loader.n_steps
+pace = StepPacer(spec)  # determinism check only (D-037); a no-op unless RL_TEST_PACE is set
 eval_steps = set(evaluation_steps(spec, max_iters))
 assert all(0 < s <= max_iters for s in eval_steps), f"evaluation steps must lie in 1..{max_iters}"
 def get_batch(step):
@@ -263,7 +264,7 @@ while iter_num < max_iters:
     iter_num += 1
     local_iter_num += 1
     test_kill_point('after_step', iter_num)
-    test_step_delay()
+    pace(iter_num, max_iters)
 
     # recordleak: resume checkpoint by wall clock (D-027), never at the final step
     due = (iter_num % spec.resume_every_steps == 0) if spec.resume_every_steps else \

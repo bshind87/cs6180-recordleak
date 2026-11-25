@@ -22,7 +22,11 @@ For each pair the script compares:
   commit (`run_manifest.json`), and precision, deterministic mode and compile (`config.toml`). If a pair
   diverges, the first question is whether the hardware and build were the same.
 
-Exit status 0 only if every comparison that is interpreted is identical.
+The resumed run must show that it resumed: a training job that started from a resume checkpoint
+(`outputs/jobs.parquet`). Otherwise the resume comparison is reported as not tested, and fails.
+
+Exit status 0 only if every comparison that is interpreted is identical, and the resume comparison,
+when asked for, was tested.
 """
 
 from __future__ import annotations
@@ -163,6 +167,21 @@ def compare_pair(a: Path, b: Path) -> dict:
     return out
 
 
+def resume_evidence(run: Path) -> dict:
+    """Did this run really resume? A run that was never killed matches the baseline trivially, and would pass
+    the resume comparison while testing nothing. Evidence: a training job that started at step 0 and one
+    that started from a resume checkpoint strictly between 0 and the final step (outputs/jobs.parquet)."""
+    jobs_path = run / "outputs" / "jobs.parquet"
+    if not jobs_path.exists():
+        return {"resumed": False, "reason": f"{jobs_path} is missing"}
+    final = json.loads((run / TRAIN_DONE).read_text())["final_step"]
+    starts = sorted(j["start_step"] for j in pq.read_table(jobs_path).to_pylist() if j["job_kind"] == "train")
+    resumed_at = [s for s in starts if 0 < s < final]
+    ok = bool(starts) and starts[0] == 0 and bool(resumed_at)
+    return {"resumed": ok, "train_jobs": len(starts), "start_steps": starts, "resumed_at": resumed_at,
+            "final_step": final, **({} if ok else {"reason": "no training job started from a resume checkpoint"})}
+
+
 def determinism_check(baseline: Path, repeat: Path, resumed: Path | None) -> dict:
     report = {"baseline": str(baseline), "repeat": str(repeat), "resumed": str(resumed) if resumed else None,
               "determinism": compare_pair(baseline, repeat)}
@@ -171,7 +190,12 @@ def determinism_check(baseline: Path, repeat: Path, resumed: Path | None) -> dic
     elif not report["determinism"]["identical"]:
         report["resume"] = {"not_interpreted": "the two uninterrupted runs differ, so a resume comparison means nothing"}
     else:
-        report["resume"] = compare_pair(baseline, resumed)
+        evidence = resume_evidence(resumed)
+        if not evidence["resumed"]:
+            report["resume"] = {"not_tested": f"{resumed} never resumed, so matching the baseline proves nothing",
+                                "evidence": evidence}
+        else:
+            report["resume"] = {**compare_pair(baseline, resumed), "evidence": evidence}
     report["passed"] = report["determinism"]["identical"] and (resumed is None or report["resume"].get("identical", False))
     return report
 
