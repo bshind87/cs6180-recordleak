@@ -8,11 +8,12 @@ Newest first. One or two lines per entry: what changed, never a result that was 
 
 - **2026-11-25.** The determinism check on H200 (user's report).
   - **R0b and R0r** both completed, 29 s each; their comparison can run alone (`det_check.sbatch repeat`).
-  - **R0k was never killed:** it ran 38 s inside its 3-minute limit, and the chained second job found `TRAIN_DONE` after 7 s. A 1 s sleep over 336 steps would take at least 336 s, so the sleep was not in effect in that job; the route is not known. The resume half tested nothing, and the comparison as written would have passed it.
+  - **R0k was never killed:** it ran 38 s, and the chained second job found `TRAIN_DONE` after 7 s. The cause (user, from `SubmitLine` of 12128218 and iteration times of 11 ms): it was submitted with `topup.sh --submit R0k`, so it ran with the config's 1-hour limit and no sleep; the test settings lived only in the README's hand-submission recipe. The resume half tested nothing, and the comparison as written would have passed it.
   - **Fixed:**
     - the comparison now fails as not tested unless the resumed run has a training job that started from a resume checkpoint;
-    - the fixed sleep is replaced by `RL_TEST_PACE`, which sets the per-step delay from the time Slurm has left the job (read with `squeue`), so the kill lands mid-run on any card;
-    - pacing that could test nothing is refused.
+    - the fixed sleep is replaced by pacing that sets the per-step delay from the time Slurm has left the job (read with `squeue`), so the kill lands mid-run on any card;
+    - the pacing (`kill_pace = 2`) and the 3-minute limit are now in R0k's config, so a driver submission runs the test as designed; a first job that reaches the end unkilled writes no `TRAIN_DONE` and leaves `KILL_TEST_FAILED`;
+    - pacing that could test nothing is refused, and training jobs run unbuffered so a killed job keeps its last log lines.
     Each was seen to fail under deliberate breakage (10 mutations). 229 tests pass.
   - **Not failures:** 12127878, 12127879, 12127884 and 12127885 (two `env_check`, two `attn_probe`) show FAILED at 00:00:00 on 2026-11-24/25. They are the user's rejected H200 submissions from before `--constraint=` was added, not runs.
 

@@ -57,7 +57,7 @@ def corpus(tmp_path_factory):
     return d
 
 
-def write_config(path: Path, corpus: Path, run_dir: Path) -> Path:
+def write_config(path: Path, corpus: Path, run_dir: Path, checkpoints_extra: str = "") -> Path:
     path.write_text(f'''
 [run]
 run_id = "T0"
@@ -96,17 +96,20 @@ deterministic = true
 [checkpoints]
 resume_every_steps = 3
 eval_steps = [2, 5, 9, 16]
+{checkpoints_extra}
 ''')
     return path
 
 
-def train(config: Path, kill: str | None = None) -> int:
+def train(config: Path, kill: str | None = None, extra_env: dict | None = None, allow_exit: int | None = None) -> int:
     env = {k: v for k, v in os.environ.items() if k not in ("RL_TEST_KILL", "SLURM_JOB_ID")}
     if kill:
         env["RL_TEST_KILL"] = kill
+    env.update(extra_env or {})
     p = subprocess.run([sys.executable, str(TRAIN), f"--run_config={config}"], env=env, capture_output=True,
                        text=True, timeout=300)
-    if p.returncode not in (0, -signal.SIGKILL):
+    train.last = p
+    if p.returncode not in (0, -signal.SIGKILL, allow_exit):
         raise AssertionError(f"train.py exited {p.returncode}\n{p.stdout[-2000:]}\n{p.stderr[-4000:]}")
     return p.returncode
 
@@ -237,3 +240,46 @@ def test_training_refuses_a_gpu_type_the_config_does_not_accept(tmp_path):
     with pytest.raises(RuntimeError, match="accepts only"):
         check_gpu_class(core_lead, "Tesla V100-SXM2-32GB", 32768)
     check_gpu_class(core_lead, "NVIDIA A100-SXM4-40GB", 40960)  # a first segment on either A100 class is fine
+
+
+def fake_slurm(tmp_path: Path, left: str = "0:01") -> dict:
+    """A stand-in `squeue` that reports the job's time left, as Slurm would inside a job."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "squeue").write_text(f"#!/bin/sh\necho '{left}'\n")
+    (bin_dir / "squeue").chmod(0o755)
+    return {"PATH": f"{bin_dir}:{os.environ['PATH']}", "SLURM_JOB_ID": "4242"}
+
+
+def test_a_kill_paced_run_that_is_never_killed_fails_loudly(corpus, tmp_path):
+    """R0k, 2026-11-25: submitted a way that did not kill it, it finished and looked like a pass."""
+    run = tmp_path / "run"
+    config = write_config(tmp_path / "run.toml", corpus, run, "kill_pace = 2.0")
+    env = fake_slurm(tmp_path)
+    assert train(config, extra_env=env, allow_exit=1) == 1
+    assert "kill test did not happen" in train.last.stderr and "test pacing (D-037)" in train.last.stdout
+    assert (run / "KILL_TEST_FAILED").exists() and not (run / "TRAIN_DONE").exists()
+    # Every later job of the run refuses, instead of resuming from the last checkpoint and finishing.
+    assert train(config, extra_env=env, allow_exit=1) == 1
+    assert "KILL_TEST_FAILED exists" in train.last.stderr and not (run / "TRAIN_DONE").exists()
+
+
+def test_a_kill_paced_run_killed_mid_run_resumes_unpaced_and_bit_identical(corpus, baseline, tmp_path):
+    run = tmp_path / "run"
+    config = write_config(tmp_path / "run.toml", corpus, run, "kill_pace = 2.0")
+    env = fake_slurm(tmp_path)
+    assert train(config, kill="8:after_step", extra_env=env) == -signal.SIGKILL  # Slurm's limit, simulated
+    assert "test pacing (D-037)" in train.last.stdout and "(squeue)" in train.last.stdout
+    assert train(config, extra_env=env) == 0
+    assert "test pacing" not in train.last.stdout and not (run / "KILL_TEST_FAILED").exists()
+    assert_identical(baseline, results(run))
+
+
+def test_a_kill_paced_run_reads_the_end_time_from_the_environment(corpus, tmp_path):
+    """No squeue on PATH at all: the exported end time must be enough."""
+    import time as _time
+    run = tmp_path / "run"
+    config = write_config(tmp_path / "run.toml", corpus, run, "kill_pace = 2.0")
+    env = {"SLURM_JOB_ID": "4242", "SLURM_JOB_END_TIME": str(int(_time.time()) + 8), "PATH": "/usr/bin:/bin"}
+    assert train(config, kill="8:after_step", extra_env=env) == -signal.SIGKILL
+    assert "(SLURM_JOB_END_TIME)" in train.last.stdout

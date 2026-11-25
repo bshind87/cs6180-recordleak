@@ -38,7 +38,7 @@ from torch.distributed import init_process_group, destroy_process_group
 
 from model import GPTConfig, GPT
 from recordleak.train.runconfig import (build_loader, evaluation_steps, load_run, require_hard_kill_semantics,
-                                        test_kill_point, StepPacer)
+                                        test_kill_point, KILL_TEST_FAILED, StepPacer)
 from recordleak.train.schedule import wsd_lr
 from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, check_gpu_class, eval_ckpt_path, file_sha256, load_resume,
                                     merge_job_rows, save_fp16, save_resume, set_rng_state, state_sha256, write_job_row,
@@ -111,6 +111,8 @@ print(f"tokens per iteration will be: {tokens_per_iter:,}")
 
 run_dir = spec.run_dir
 require_hard_kill_semantics()
+if (run_dir / KILL_TEST_FAILED).exists():
+    sys.exit(f"{run_dir / KILL_TEST_FAILED} exists: this run's kill test failed. Move {run_dir} aside and resubmit.")
 if (run_dir / TRAIN_DONE).exists():
     print(f"{run_dir / TRAIN_DONE} exists: training is complete")
     sys.exit(0)
@@ -142,7 +144,6 @@ if device_type == 'cuda':
 # recordleak: every window once, in the seed's order; the batch for a step depends only on the step
 loader = build_loader(spec)
 max_iters = loader.n_steps
-pace = StepPacer(spec)  # determinism check only (D-037); a no-op unless RL_TEST_PACE is set
 eval_steps = set(evaluation_steps(spec, max_iters))
 assert all(0 < s <= max_iters for s in eval_steps), f"evaluation steps must lie in 1..{max_iters}"
 def get_batch(step):
@@ -194,6 +195,7 @@ loss_log = LossLog(run_dir / 'train_loss', spec.run_id)
 occurrence_log.resume(iter_num)
 loss_log.resume(iter_num)
 job = write_job_row(run_dir, spec, start_step=iter_num, last_checkpoint_step=iter_num, tokens_per_sec=None)
+pace = StepPacer(spec, start_step=iter_num)  # determinism check only (D-037); a no-op unless kill_pace is set
 
 def get_lr(it):
     return wsd_lr(it, max_iters, learning_rate, min_lr, spec.warmup_frac, spec.decay_start_frac)
@@ -275,6 +277,15 @@ while iter_num < max_iters:
         tps = (iter_num - segment_start_step) * tokens_per_iter / max(time.time() - segment_start, 1e-9)
         job = write_job_row(run_dir, spec, start_step=job['start_step'], last_checkpoint_step=iter_num,
                             tokens_per_sec=tps, start_time=job['start_time'])
+
+# recordleak: a kill-paced run (R0k, D-037) must be killed by its time limit before it gets here. A job that
+# started at step 0 and reached the end was never killed: the resume path would go untested while the run
+# looked finished. Refuse loudly, write no TRAIN_DONE, and block every later job of this run.
+if spec.kill_pace and job['start_step'] == 0:
+    write_marker(run_dir / KILL_TEST_FAILED, {'run_id': spec.run_id, 'final_step': iter_num,
+                                              'reason': 'reached the final step without being killed'})
+    sys.exit(f"{spec.run_id} is configured to be killed by its time limit (kill_pace = {spec.kill_pace}) and reached "
+             f"step {iter_num} unkilled: the kill test did not happen. Check the [slurm] time in its config.")
 
 # recordleak: training complete. Final weights, final tables, then TRAIN_DONE last (design.md §5).
 if iter_num in eval_steps:

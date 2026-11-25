@@ -58,6 +58,9 @@ class RunSpec:
     deterministic: bool = True
     resume_every_minutes: float = 30.0
     resume_every_steps: int = 0  # tests only: checkpoint every N steps instead of by wall clock
+    # [checkpoints] kill_pace: the determinism check's killed run only (R0k, D-037). The job that starts at
+    # step 0 is paced to take kill_pace times its time limit, so Slurm kills it mid-run (StepPacer).
+    kill_pace: float = 0.0
     eval_schedule: str = ""
     eval_log_points: int = 0
     canaries: Path | None = None  # [eval]: the canary set evaluation reads
@@ -129,6 +132,10 @@ def load_run(path: str | os.PathLike) -> RunSpec:
         raise ValueError(f"{path}: precision must be bf16, fp16 or fp32")
     if spec.lr_decay_shape not in DECAY_SHAPES:
         raise ValueError(f"{path}: lr_decay_shape must be one of {DECAY_SHAPES} (D-042)")
+    if spec.kill_pace and spec.kill_pace <= 1:
+        raise ValueError(f"{path}: kill_pace = {spec.kill_pace}: at 1 or less the run can finish before its limit")
+    if spec.kill_pace and not spec.resume_every_steps:
+        raise ValueError(f"{path}: kill_pace needs resume_every_steps, so the kill lands after a known checkpoint")
     return spec
 
 
@@ -176,38 +183,63 @@ def parse_slurm_duration(text: str) -> int:
     return ((d * 24 + h) * 60 + m) * 60 + s
 
 
-def slurm_seconds_left(job_id: str | None = None) -> int:
-    """Seconds until Slurm's time limit ends this job, from Slurm itself."""
-    job_id = job_id or os.environ.get("SLURM_JOB_ID")
+SQUEUE_TIMEOUT_S = 30
+
+
+def slurm_seconds_left(env=os.environ, now=time.time, timeout_s: float = SQUEUE_TIMEOUT_S) -> tuple[int, str]:
+    """Seconds until Slurm's time limit ends this job, and where that came from.
+
+    First choice: SLURM_JOB_END_TIME, the job's end as a Unix time, which Slurm exports into batch jobs on
+    versions that have it. Reading it needs no scheduler round trip and cannot block. Otherwise `squeue`,
+    with a timeout: on a busy scheduler squeue can block for minutes, and a pacing step stuck there would
+    eat the time limit before step 1 (suspected in job 12136291). Every failure is an error."""
+    end = env.get("SLURM_JOB_END_TIME", "")
+    if end:
+        return int(int(end) - now()), "SLURM_JOB_END_TIME"
+    job_id = env.get("SLURM_JOB_ID")
     if not job_id:
-        raise RuntimeError("RL_TEST_PACE needs a Slurm job: there is no time limit to pace against")
-    out = subprocess.run(["squeue", "-h", "-j", job_id, "-o", "%L"], capture_output=True, text=True, check=True)
-    return parse_slurm_duration(out.stdout)
+        raise RuntimeError("kill_pace needs a Slurm job: there is no time limit to pace against")
+    try:
+        out = subprocess.run(["squeue", "-h", "-j", job_id, "-o", "%L"], capture_output=True, text=True,
+                             check=True)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"squeue did not answer within {timeout_s} s, and SLURM_JOB_END_TIME is not set: "
+                           "cannot pace against the time limit") from None
+    return parse_slurm_duration(out.stdout), "squeue"
+
+
+KILL_TEST_FAILED = "KILL_TEST_FAILED"
 
 
 class StepPacer:
-    """Determinism check only (D-037). RL_TEST_PACE=<factor> sleeps after every step so the job's remaining
-    steps would take <factor> times the time Slurm has left it. Slurm's time limit then kills it mid-run, at a
-    point nobody chose, wherever the hardware's own step time lies: the delay is derived from the limit, not
-    guessed. With factor 2 the kill lands near the middle of the remaining steps. Sleeping changes no number
-    the run computes. Every way the pacing could test nothing is an error, never a silent no-op."""
+    """Determinism check only (D-037). A run whose config sets kill_pace (R0k) sleeps after every step of
+    the job that starts at step 0, so that job's remaining steps would take kill_pace times the time Slurm
+    has left it. Slurm's time limit then kills it mid-run, at a point nobody chose, whatever the card's own
+    step time: the delay is derived from the limit, not guessed. With 2 the kill lands near the middle.
+    A job that resumes runs unpaced. Sleeping changes no number the run computes.
 
-    def __init__(self, spec, env=os.environ, seconds_left=slurm_seconds_left, sleep=time.sleep, log=print):
-        factor = env.get("RL_TEST_PACE", "")
-        self.factor = float(factor) if factor else 0.0
+    It lives in the run config, not the environment, so every way of submitting the run paces it: on
+    2026-11-25 R0k went through the chain driver, which knew nothing of a hand-set variable, and finished
+    unkilled. Every way the pacing could test nothing is an error, never a silent no-op."""
+
+    def __init__(self, spec, start_step: int, env=os.environ, seconds_left=slurm_seconds_left, sleep=time.sleep,
+                 log=lambda msg: print(msg, flush=True)):  # flushed: the job is about to be SIGKILLed
+        if "RL_TEST_PACE" in env:
+            raise ValueError("RL_TEST_PACE is gone: the pacing is the run config's [checkpoints] kill_pace")
+        self.factor = float(spec.kill_pace) if start_step == 0 else 0.0
         self.spec, self._left, self._sleep, self._log = spec, seconds_left, sleep, log
         self.delay: float | None = None
         if self.factor and self.factor <= 1:
-            raise ValueError(f"RL_TEST_PACE={factor}: at a factor of 1 or less the run can finish before its limit")
+            raise ValueError(f"kill_pace = {self.factor}: at 1 or less the run can finish before its limit")
         if self.factor and not spec.resume_every_steps:
-            raise ValueError("RL_TEST_PACE is for the determinism check's killed run (resume_every_steps set); "
-                             f"{spec.run_id} checkpoints by wall clock")
+            raise ValueError(f"kill_pace is for the determinism check's killed run; {spec.run_id} checkpoints by wall clock")
 
     def __call__(self, iter_num: int, max_iters: int) -> None:
         if not self.factor:
             return
         if self.delay is None:
-            left, steps_left = self._left(), max_iters - iter_num
+            self._log("test pacing (D-037): reading this job's time left")  # a hang here is visible in the log
+            (left, source), steps_left = self._left(), max_iters - iter_num
             if left <= 0 or steps_left <= 0:
                 raise RuntimeError(f"cannot pace: {left} s and {steps_left} steps left")
             self.delay = self.factor * left / steps_left
@@ -216,7 +248,7 @@ class StepPacer:
             if last_ckpt <= iter_num:
                 raise RuntimeError(f"the kill would land near step {kill_step}, before the first resume checkpoint "
                                    f"after step {iter_num} (every {self.spec.resume_every_steps}): it would test nothing")
-            self._log(f"test pacing (D-037): {self.delay:.3f} s per step from {left} s left and {steps_left} steps; "
+            self._log(f"test pacing (D-037): {self.delay:.3f} s per step from {left} s left ({source}) and {steps_left} steps; "
                       f"Slurm should kill this job near step {kill_step}, after the checkpoint at step {last_ckpt}")
         self._sleep(self.delay)
 

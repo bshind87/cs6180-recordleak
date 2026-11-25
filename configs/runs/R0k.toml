@@ -1,6 +1,9 @@
-# R0k: the determinism check's killed-and-resumed run (D-037). Identical to R0b except run_id,
-# run_dir and a resume checkpoint every 25 steps, so the time-limit kill lands after several of them.
-# Submitted by hand, not by topup: see slurm/README.md.
+# R0k: the determinism check's killed-and-resumed run (D-037). Identical to R0b except run_id, run_dir,
+# a resume checkpoint every 25 steps, kill_pace and a 3-minute limit. Everything the test needs is here,
+# so `slurm/topup.sh --submit R0k` runs it correctly: the first job is paced to twice its limit and killed
+# near the middle, the second resumes unpaced. A first job that finishes unkilled refuses to write
+# TRAIN_DONE and leaves KILL_TEST_FAILED (2026-11-25: a driver submission without the then hand-set
+# variable finished unkilled).
 
 [run]
 run_id = "R0k"
@@ -38,6 +41,7 @@ deterministic = true
 [checkpoints]
 resume_every_minutes = 30
 resume_every_steps = 25
+kill_pace = 2.0
 eval_steps = [21, 42, 84, 168, 336]
 
 [eval]
@@ -48,7 +52,7 @@ tokenizer = "$RL_SCRATCH/prepared/slice-v1/tokenizer/tokenizer.json"
 # The determinism check (D-037) on the core runs' GPU type (D-046). Every H200 here is one SKU
 # (d4052-d4055), so the type pins the class for all three runs without match_gpu_of.
 partition = "gpu"
-time = "01:00:00"
+time = "00:03:00"  # short, so the paced job is killed within minutes; the pace adapts to it
 eval_time = "01:00:00"
 cpus_per_task = 4
 mem = "16G"
