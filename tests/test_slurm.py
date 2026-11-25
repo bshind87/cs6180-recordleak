@@ -27,13 +27,18 @@ CONFIG_DRIVEN = {"train.sbatch", "eval.sbatch"}
 
 
 @pytest.mark.parametrize("path", GPU_SCRIPTS, ids=lambda p: p.name)
-def test_gpu_jobs_request_one_a100_and_a_stated_class(path):
-    """D-036: the gres string alone does not tell the classes apart. Probes and benchmarks pin the 80 GB
-    class in the script; train and eval take their class from the run config and must not hard-code one."""
+def test_gpu_jobs_request_one_gpu_of_a_named_type(path):
+    """One GPU of a named type, never a bare gpu:1 (D-046). The A100 gres string does not tell its two
+    classes apart, so an A100 request also needs the constraint, except in train and eval, which take
+    their request from the run config and must not hard-code a constraint."""
     text = path.read_text()
-    assert re.search(r"^#SBATCH --gres=gpu:a100:1$", text, re.M)
+    m = re.search(r"^#SBATCH --gres=gpu:(h200|a100):1$", text, re.M)
+    assert m, path.name
     pinned = re.search(r"^#SBATCH --constraint=a100@80g$", text, re.M)
-    assert (not pinned) if path.name in CONFIG_DRIVEN else pinned
+    if path.name in CONFIG_DRIVEN:
+        assert not pinned
+    else:
+        assert bool(pinned) == (m.group(1) == "a100")
 
 
 RUN_CONFIGS = sorted((SLURM.parent / "configs" / "runs").glob("*.toml"))

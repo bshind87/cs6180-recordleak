@@ -7,8 +7,7 @@
 # job that hits its time limit still reports what it measured. seff afterwards for host memory.
 #SBATCH --job-name=rl-bm
 #SBATCH --partition=gpu-short
-#SBATCH --gres=gpu:a100:1
-#SBATCH --constraint=a100@80g
+#SBATCH --gres=gpu:h200:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4

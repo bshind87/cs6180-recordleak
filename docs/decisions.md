@@ -13,6 +13,69 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-047 · 2026-11-25 · The tripwire fired: the frequency arm is cut, and the core is 2 × {A, B}
+
+Applies D-040's tripwire. R0 produced its number on 2026-11-24, after the 2026-11-19 deadline.
+
+**Decision.**
+- **The frequency arm is cut.** The core canary set becomes `core-v2`: 648 pairs and 5,184 canaries per set, with 34,816 fillers (from the layout, before generation).
+  - The new id means a `core-v1` set generated with the frequency arm can never be reused by the build's skip-if-exists logic.
+  - The record fraction becomes 0.151 by arithmetic: 112,224 canary and 34,816 filler occurrences in about 975,609 windows. The build is checked against that.
+- **The core is 2 seeds × {A, B}:** runs R1 to R4. The third seed (R5, R6) is deferred, and restored if measured throughput leaves room by 12-05.
+- **Four runs match the cap of 4 running jobs,** so the core is a single batch.
+
+**Consequences, stated.**
+- **L-24.** Sub-question 2 promised field results "once entropy, position and frequency are controlled". Frequency is no longer controlled, and value sharing is no longer studied (D-009). The field hierarchy is controlled for entropy and position only.
+- **L-25.** Two seeds per corpus give two pairs. Seed-to-seed variation is estimated from two pairs, so intervals across seeds are wide.
+- **D-045's class report becomes moot** while every core pair runs on H200 (D-046).
+
+**Alternatives considered.** Keeping three seeds and the frequency arm under the moved 12-05 deadline.
+
+**Reasoning.**
+- **The rule was mechanical on purpose (D-040).** It was set so the cut would not become a second discussion under time pressure.
+- **Fewer queue waits.** Four runs mean one fewer queue wait per pair, and a smaller corpus.
+- **The cut can be partly undone.** The third seed can be added back if throughput surprises.
+
+**Driven by.** User (2026-11-25), applying D-040.
+
+---
+
+## D-046 · 2026-11-25 · The core runs use H200
+
+Supersedes the A100 target of D-036 for the core runs. D-044 and D-045 stand: resources come from each run config, and each pair runs on one class.
+
+**Decision.**
+- **What the core runs request:** `--gres=gpu:h200:1` and no constraint; training accepts only an H200.
+  - The H200 nodes are d4052 to d4055, 8 cards each, 32 in all, with node features `cascadelake,prod`.
+  - Every H200 there is one SKU, so the type is the class: `runs.gpu_class = "h200"`.
+- **Also on H200:** the probes and benchmarks (`env_check`, `attn_probe`, BM, the extraction benchmark), the determinism check and the throughput segments.
+  - The determinism check gets a new baseline, R0b, with R0r and R0k on the same type.
+  - R0 stays as the record of the pipeline run on a V100.
+- **The explicit-type rule stands.** Every GPU script requests one GPU of a named type, never a bare `gpu:1`.
+
+**Evidence** (user, Explorer):
+- **Queue.** On 2026-11-25 both H200 checks were submitted at 01:41 and had run on d4052 by 01:45. An A100 probe had been pending a full day before it was cancelled.
+- **`env_check` on H200:** `NVIDIA H200`, 139.8 GiB, 132 SMs, capability 9.0, bf16 supported, torch 2.5.1+cu121 and CUDA runtime 12.1. One visible device (`CUDA_VISIBLE_DEVICES=0`, device count 1).
+- **`attn_probe` on H200, deterministic mode on.** Every backend was allowed and gave bit-identical gradients across two passes. Seconds per pass:
+
+  | Backend | Seconds per pass |
+  |---|---|
+  | default | 0.089 |
+  | flash | 0.081 |
+  | efficient | 0.084 |
+  | math | 0.108 |
+
+**Alternatives considered.** Staying on A100: 11 cards, the most contended type on the partition.
+
+**Reasoning.**
+- **Queue time, not throughput, is the binding constraint,** and H200s start within minutes.
+- **More cards don't mean more concurrency.** The per-user cap of 4 running jobs is unchanged, so more cards shorten each segment's wait, not widen the campaign.
+- **Faster cards still help.** A faster card may mean fewer 8-hour segments, and so fewer waits. That is measured by the throughput segments, not assumed.
+
+**Driven by.** User (2026-11-25), on the H200 checks the assistant proposed.
+
+---
+
 ## D-045 · 2026-11-24 · Each core pair runs on one A100 class, and different pairs may use different classes
 
 Supersedes the core-wide hardware rule of D-026 and D-036 (all core runs on one GPU type). Precision, deterministic mode and the torch and CUDA builds stay core-wide.

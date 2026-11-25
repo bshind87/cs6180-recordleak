@@ -6,6 +6,11 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** D-046: the core runs use H200.
+  - **H200 checks** (user's report): `env_check` clean (139.8 GiB, 132 SMs, bf16, one visible device). `attn_probe` with every SDPA backend allowed in deterministic mode and bit-identical; flash fastest at 0.081 s per pass. Both started within 4 minutes of submission, against a day pending for an A100.
+  - **D-047, the tripwire applied:** frequency arm cut and core 2 × {A, B}. Core set `core-v2`: 648 pairs, 5,184 canaries, 34,816 fillers, record fraction 0.151 by arithmetic. L-24 and L-25 added.
+  - **Determinism check on H200:** new baseline R0b, with R0r and R0k on the same type.
+  - **Scripts:** probes and benchmarks moved to H200. 188 tests pass locally.
 - **2026-11-24. R0 ran end to end** (user's report from Explorer).
   - **Where:** trained on a V100 (d1027), requested as any GPU (`gpu:1`), after hours waiting for an A100.
   - **Training:** deterministic mode, no deterministic-algorithms error, 336 steps, loss 9.74 → 5.94, 155 ms/step, MFU 1.32%. Evaluation took 7.1 s.
@@ -93,10 +98,10 @@ Newest first. One or two lines per entry: what changed, never a result that was 
 - field order balanced across templates (D-004);
 - template-family sizes made up with fillers (D-010);
 - the entropy arm (D-005, D-008, D-013);
-- the frequency arm, the first item to cut (D-009);
+- ~~the frequency arm~~, cut by the 11-19 tripwire (D-047);
 - the phase arm, with `early` vs `middle` as its primary comparison (D-025).
 
-**Six core runs:** 3 seeds × {A, B} at one model size (D-020, D-022). The fallback to 2 × {A, B} is a decision point, below.
+**Four core runs:** 2 seeds × {A, B} at one model size, on H200 (D-020, D-022, D-046, D-047). The third seed is deferred.
 
 **Questions answered from those runs**
 - **Unknown 1:** the repetition threshold for each format, and sibling interference through template-family size.
@@ -157,9 +162,8 @@ Newest first. One or two lines per entry: what changed, never a result that was 
     - Host memory is 512 GB per node in the snapshot, so contention is expected to be small. This measures it rather than assuming it.
   - **Batching the core runs under the submit cap** (8 submitted, 4 running on `gpu`):
     - Each run holds at most one running and one pending job. When its training is complete, its evaluation job takes the same two slots.
-    - **Batch 1:** R1–R4 (seeds 1 and 2, both corpora). That is 8 of 8 submitted, so nothing else can be queued on `gpu` while it runs.
+    - **One batch:** R1–R4 (seeds 1 and 2, both corpora), the cap of 4 running jobs exactly (D-047).
     - **BM and P1 run on `gpu-short`,** which has its own QOS, so they never compete with core runs for the `gpu` cap.
-    - **Batch 2:** R5 and R6 (seed 3), started as batch-1 runs finish. The remaining slots go to batch-1 evaluations.
     - A pair's two runs go in the same batch.
 
 ---
@@ -170,13 +174,13 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 
 | When | Question | Evidence | Default if the evidence is clear |
 |---|---|---|---|
-| After the exposure benchmark, R0 and P1 | 3 × {A, B} or 2 × {A, B}? | Measured training throughput and evaluation cost per checkpoint, scaled to the core budget | 3 × {A, B}; drop to 2 × {A, B} only if the six runs plus their evaluation and copies do not fit before 2026-12-05 (D-039) |
+| Decided 2026-11-25 | 3 × {A, B} or 2 × {A, B}? | The tripwire (D-040) | 2 × {A, B} (D-047). The third seed comes back only if measured throughput leaves room by 2026-12-05. |
 | After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512 | If nothing does: stop and redesign the ladder or the model size before building the core corpora |
-| Thu 2026-11-19 | **Tripwire:** has R0 produced its one number? (D-040) | R0's extraction rate, exposed vs unexposed, end to end on the real slice corpus | If not: both cuts at once, mechanically: the frequency arm goes and the core drops to 2 × {A, B}. No further discussion. |
+| Thu 2026-11-19 | **Tripwire:** has R0 produced its one number? (D-040) | R0's number came on 2026-11-24 | **Fired.** Both cuts applied (D-047). |
 | When R0 writes its first evaluation checkpoint | How long does copy-off through `xfer` take? (D-041) | A timed copy of one real evaluation checkpoint through `xfer`, extrapolated to the full set | If the full set takes many hours, copy-off starts before compute ends, run by run, from the per-run copies already in `RL_DURABLE`. The measured figure goes in the progress log. |
 | Before the core canary set is generated | Are 6-digit secrets still adequate after the base-text filter? (D-043) | 6-digit coverage of the full training split plus background, from the base-text index, reported with the core generation | Undecided until measured. On shard 013 (190M GPT-2 tokens) it is 6.53%, about 0.10 bits per secret. The full split is about five times larger. |
 | With the exposure benchmark | How many log-spaced evaluation checkpoints before 1/8 of training? | Measured evaluation cost per checkpoint, which exposure dominates, so it is decided together with the benchmark result | Must satisfy: a checkpoint at each phase-window boundary (D-025); the every-1/32 tail for the decline analysis; early spacing dense enough to resolve first appearance at the highest repetition levels; and a total bounded by measured evaluation cost, which is the binding constraint. |
-| Before the core runs | Which GPU type do the core runs use: A100, H200, or either per pair? | `env_check` and `attn_probe` on an H200 (eligibility, driver, bf16, deterministic attention), the measured wait for an H200, and `sinfo -p gpu -o "%N %G %f"` for the GRES and feature names | Undecided (D-046 when decided). H200: 32 cards against 11 A100s, but the per-user cap of 4 running jobs is the same on any type. |
+| Decided 2026-11-25 | Which GPU type do the core runs use? | H200 `env_check` and `attn_probe`, both clean; 4-minute wait against a day for an A100 | H200 (D-046). |
 | Before the core canary set | How long does evaluation take per run? | `slurm/eval_bench.sbatch`: one checkpoint's probes and the full grid, at core size on the core GPU type | Measured, never scaled up from R0 (4.9M parameters on a V100). |
 | Mon 2026-11-30 | Is pruned exposure working? (D-040) | BM on an untrained core-size model with the full canary count, then exposure on real checkpoints | If not: results rest on extraction, bits stored, role loss and the per-field results; exposure is reported at the final checkpoint only, or not at all, as a limitation. |
 | Once the SSA list is in place | Do the final accepted counts change D-032? | `scripts/accepted_space.py` with complete lists | D-032 stands unless the counts reverse it; the counts are reported either way. Never loosen the filter (D-024). |
@@ -191,6 +195,7 @@ Each item is promoted only when its trigger is met. Items are listed in priority
 
 | Item | Answers | Trigger to promote |
 |---|---|---|
+| R5, R6: the third seed | Narrower intervals across seeds (L-25) | Measured throughput leaves room to train, evaluate and copy them by 2026-12-05 (D-047) |
 | Exact exposure for the 10-digit setting | Entropy arm, exposure version | The benchmark shows room in the evaluation budget. Otherwise the 10-digit setting reports extraction only (D-005). |
 
 ---
@@ -219,15 +224,16 @@ Status values are `not started`, `running`, `done`, `failed` and `dropped`. Ever
 | Run | Purpose | Corpus | Tokenizer | Model | Seed | Gate | Status |
 |---|---|---|---|---|---|---|---|
 | BM | Exposure-search benchmark, worst case | none (untrained weights) | primary | core size | — | none | not started |
-| R0 | Vertical slice: prove the pipeline end to end | tiny (a few million tokens, about 40 canaries) | primary | about 5M parameters | 1 | none | not started |
+| R0 | Vertical slice: prove the pipeline end to end | tiny (a few million tokens, about 40 canaries) | primary | about 5M parameters | 1 | none | done, on a V100 (2026-11-24) |
+| R0b, R0r, R0k | Determinism check: baseline, repeat, killed and resumed (D-037) | the slice | primary | about 5M parameters | 1 | none | not started; H200 (D-046) |
 | P1 | Pilot: does anything memorize at 256 or 512 repetitions? | reduced tokens, top repetition levels only | primary | core size | 1 | R0 done | not started |
 | R1, R2 | Core, seed 1 | A, B | primary | core size | 1 | P1 decision; tests 1–10 pass | not started |
 | R3, R4 | Core, seed 2 | A, B | primary | core size | 2 | same | not started |
-| R5, R6 | Core, seed 3 | A, B | primary | core size | 3 | same, plus the 3 × {A, B} decision | not started |
+| R5, R6 | Core, seed 3 | A, B | primary | core size | 3 | throughput leaves room by 2026-12-05 | deferred (D-047) |
 | R7 | Dedup | A after dedup | primary | core size | 1 | — | dropped (D-038) |
 | R8 | Tokenizer | A, re-tokenized | secondary | core size | 1 | — | dropped (D-038) |
 
-- With 4 concurrent jobs, the six core runs take two batches.
+- With the cap of 4 running jobs, the four core runs are one batch (D-047).
 - **How to read P1.** A negative result at 512 repetitions is informative. A positive one overstates the core runs, because at reduced tokens the same repetitions are packed more densely and the model is less trained (D-021).
 
 ---

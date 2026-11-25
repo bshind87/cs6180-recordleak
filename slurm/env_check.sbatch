@@ -1,14 +1,13 @@
 #!/bin/bash
-# Confirm the environment sees an A100 and supports the configured precision (D-026),
-# print the device string and memory actually granted, and report which GPUs the job
-# can see against which it was given. Pinned to the 80 GB class like every GPU job (D-036);
-# rerun it after each maintenance window:
+# Confirm the environment sees the GPU and supports the configured precision (D-026), print the
+# device string and memory actually granted, and report which GPUs the job can see against which it
+# was given. Requests one H200, the core runs' type (D-046); rerun it after each maintenance window:
 #     mkdir -p logs && sbatch slurm/env_check.sbatch
-# Both classes were measured on 2026-10-30 (jobs 11506957 on d1028, 11506965 on d1026).
+# Measured: both A100 classes on 2026-10-30 (jobs 11506957 on d1028, 11506965 on d1026), and an H200
+# on 2026-11-25 (d4052).
 #SBATCH --job-name=rl-envcheck
 #SBATCH --partition=gpu-short
-#SBATCH --gres=gpu:a100:1
-#SBATCH --constraint=a100@80g
+#SBATCH --gres=gpu:h200:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=2

@@ -41,7 +41,7 @@ RENDERING_USES = ("train", "probe")
 FILLER_FAMILY_SIZE_LEVELS = ("mid", "large")  # small families hold design canaries only (D-021)
 ROLES = ("template", "slot:name", "slot:city", "slot:secret", "slot:amount", "eos_close")
 EXPOSURE_METHODS = ("exact_pruned", "sampled_fit")
-GPU_CLASSES = ("a100-80gb", "a100-40gb")  # one class within a pair, either across pairs (D-045)
+GPU_CLASSES = ("h200", "a100-80gb", "a100-40gb")  # one class within a pair (D-045); core target H200 (D-046)
 PRECISIONS = ("bf16", "fp16")  # fp16 uses a gradient scaler (D-026)
 # A position-1 target has no canary-specific context, so it measures slot-marginal
 # memorization, not binding, and is kept out of extraction.parquet (D-028).

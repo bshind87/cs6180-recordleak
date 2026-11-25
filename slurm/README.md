@@ -21,7 +21,7 @@ Submit everything from the repo root on a login node; nothing here computes on t
    new build passes. `$RL_ENV` and the other `RL_*` names exist only inside jobs, which source
    `slurm/site.env`; in a login shell, run `source slurm/site.env` from the repo root first.
 4. `sbatch slurm/env_check.sbatch`: A100, bf16, and which GPUs the job sees against which it was
-   given. Pinned to `a100@80g` (D-036); rerun after each maintenance window (next 2026-11-03).
+   given. Requests one H200 (D-046); rerun after each maintenance window.
    Both classes were measured on 2026-10-30.
 5. **Required before any corpus or canary job: copy the blocklists.** They are gitignored, so neither
    git nor the repo rsync in step 1 carries them; `corpus.sbatch` checks for them first and stops
@@ -51,26 +51,26 @@ Run `conda deactivate` first, then sync the repo (step 1) and `sbatch slurm/test
 
 ### The determinism check (D-037), on the same slice
 
-Three runs of one config at one seed: R0 (above), R0r (a repeat) and R0k (killed and resumed).
-1. `slurm/topup.sh --submit R0r` trains the repeat like any run.
-2. R0k is killed by a real Slurm time limit, so its two jobs are submitted by hand, once R0 has
-   started. R0r and R0k run on R0's GPU class (D-044), so the first command fails until R0 has
-   recorded it:
+Three runs of one config at one seed, all on H200 (D-046): R0b (the baseline), R0r (a repeat) and R0k
+(killed and resumed). R0 ran on a V100 and cannot be the baseline for the core runs' type.
+1. `slurm/topup.sh --submit R0b R0r` trains the baseline and the repeat like any run.
+2. R0k is killed by a real Slurm time limit, so its two jobs are submitted by hand:
    ```bash
    ARGS=$(slurm/topup.sh --sbatch-args train R0k)
    J=$(sbatch --parsable --job-name=rl-train-R0k $ARGS --time=00:03:00 \
          --export=ALL,RL_TEST_STEP_SLEEP_S=1 slurm/train.sbatch R0k)
    sbatch --dependency=afterany:$J --job-name=rl-train-R0k $ARGS slurm/train.sbatch R0k
    ```
-   The later `--time` overrides the config's.
-   The first job sleeps a second after each step, so it outlasts its 3-minute limit and Slurm kills it
-   mid-run (SIGTERM, then SIGKILL; training installs no SIGTERM handler and refuses to run with one).
-   The second job resumes from the last checkpoint, every 25 steps, with no sleep. Check that
-   `sacct -j $J` says `TIMEOUT`, and that the second job's log says `Resuming training ... at step N`
-   with N above 0. If N is 0, the kill came before the first checkpoint: rerun with a longer limit.
+   The later `--time` overrides the config's. The first job sleeps a second after each step, so it
+   outlasts its 3-minute limit and Slurm kills it mid-run (SIGTERM, then SIGKILL; training installs no
+   SIGTERM handler and refuses to run with one). The second job resumes from the last checkpoint, every
+   25 steps, with no sleep. Check that `sacct -j $J` says `TIMEOUT`, and that the second job's log says
+   `Resuming training ... at step N` with N above 0. If N is 0, the kill came before the first
+   checkpoint: rerun with a longer limit. On an H200 the run may be fast enough that 3 minutes covers
+   it even with the sleep; if `sacct` shows `COMPLETED`, raise `RL_TEST_STEP_SLEEP_S`.
 3. When all three have `TRAIN_DONE`: `sbatch slurm/det_check.sbatch`. The report, in
    `$RL_DURABLE/checks/det_check.json`, gives the first differing step and its size (absolute,
-   relative, float32 ULPs) for each pair. Resume is compared only if R0 and R0r are identical.
+   relative, float32 ULPs) for each pair. Resume is compared only if R0b and R0r are identical.
 
 ### Probes and benchmarks that need no corpus
 
@@ -100,8 +100,10 @@ stage from the markers in design.md §5 and never submits past the `gpu` cap.
 
 ## GPU jobs
 
-Every GPU script requests `--gres=gpu:a100:1` with `--constraint=a100@80g` and calls
-`require_single_gpu`; `tests/test_slurm.py` enforces both, so a new script cannot leave them out.
+Every GPU script requests one GPU of a named type and calls `require_single_gpu`; `tests/test_slurm.py`
+enforces both. Probes and benchmarks request `gpu:h200:1`, the core runs' type (D-046); an A100
+request must also carry `--constraint=a100@80g`. Training and evaluation take their request from the run
+config (D-044), so their scripts carry only a default and no constraint.
 
 ## Tests on the cluster
 

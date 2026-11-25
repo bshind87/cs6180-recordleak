@@ -5,8 +5,7 @@
 # Writes $RL_DURABLE/checks/extraction_bench/extraction_bench.json.
 #SBATCH --job-name=rl-evalbench
 #SBATCH --partition=gpu-short
-#SBATCH --gres=gpu:a100:1
-#SBATCH --constraint=a100@80g
+#SBATCH --gres=gpu:h200:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4

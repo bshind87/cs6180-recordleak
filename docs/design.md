@@ -43,17 +43,17 @@ Every block belongs to exactly one arm (D-013). Block counts are per side:
 |---|---|---|
 | `core` | 384 + 24 insurance | 8 levels × 48 (3 family-size levels × 4 field orders × 4), plus levels 256 and 512 × 12 each |
 | `entropy` | 192 | 3 settings × 8 levels × 8, at the `mid` family-size level |
-| `frequency` | 96 | 2 fields × 2 shared counts × 8 levels × 3, at `mid` |
+| `frequency` | cut (D-047) | was 2 fields × 2 shared counts × 8 levels × 3, at `mid` |
 | `phase` | 48 | repetition levels 4 and 16 × 3 windows × 8, at `mid` (D-025) |
 
 - The entropy analysis compares `core` with `entropy`.
-- The shared field of `frequency` canaries is excluded from the cross-format analysis (L-12).
+- The frequency arm was cut by the 11-19 tripwire (D-047); the core set is `core-v2`, with no value sharing (L-24).
 - **The phase arm's primary comparison is `early` versus `middle`,** at a matched occurrence count, spacing and steps since the last occurrence. Both windows, and the measurement interval after each up to the start of decay, have a constant learning rate.
 - **`late` is descriptive only** (L-18).
 
 ### Runs
 
-The core result is 3 seeds × {A, B} = 6 runs (D-020). The A and B runs of a seed share initialization and data order (D-019). Each is the bits-stored reference for the other, at the same evaluation step.
+The core result is 2 seeds × {A, B} = 4 runs, R1 to R4 (D-020, D-047; the third seed is deferred). The A and B runs of a seed share initialization and data order (D-019). Each is the bits-stored reference for the other, at the same evaluation step.
 
 - **GPU class per pair** (D-045). Both runs of a pair, every segment and the evaluation run on one A100 class; different pairs may use different classes. `runs.gpu_class` records it. If pairs end up on both classes, the analysis reports pair-level results grouped by class. That report is descriptive: three pairs give no power to test a class effect (L-23).
 
@@ -255,7 +255,7 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
 - **Learning-rate schedule** (D-025, D-042). Warmup–stable–decay: linear warmup over `warmup_frac`, constant until `decay_start_frac`, then a linear decay that reaches `min_lr` at the final step (`recordleak/train/schedule.py`). Proposed: 0.02 and 0.80. The `middle` phase window plus its measurement interval must end before `decay_start_frac`.
   - **Why linear.** It was chosen for simplicity and interpretability, not for best final loss. The warmup–stable–decay literature reports marginally better final loss from other shapes, but this study does not optimize final loss. A convex shape would also freeze the model early in the decay phase, suppressing the very memorization and forgetting the decline analysis has to tell apart. `runs.lr_decay_shape` records the shape.
 - **Precision and GPU** (D-026). `precision` (`bf16`, or `fp16` with a gradient scaler) and the GPU type are config values. A job refuses to start on a GPU that doesn't match. Every core run must match on precision; GPU class must match within each pair (D-045). Both are checked on `runs.parquet`.
-  - **GPU class** (D-036, D-044, D-045). Each core pair runs on one A100 class, either class; probes and benchmarks are pinned to 80 GB; short runs ask for what their config says. Originally (D-036) every GPU job requested `--gres=gpu:a100:1 --constraint=a100@80g`. Measured by `env_check` on 2026-10-30: `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 (d1028); the 40 GB class (d1026) reports `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16. Equal SM counts do not imply equal throughput: by NVIDIA's specification the two parts differ in memory bandwidth (not measured here). No throughput measured on one class is applied to the other.
+  - **GPU class** (D-036, D-044, D-045). The core runs, the probes and the benchmarks use H200 (D-046); each pair runs on one class (D-045); short runs ask for what their config says. Originally (D-036) every GPU job requested `--gres=gpu:a100:1 --constraint=a100@80g`. Measured by `env_check` on 2026-10-30: `NVIDIA A100-SXM4-80GB`, 79.3 GiB, 108 SMs, bf16 (d1028); the 40 GB class (d1026) reports `NVIDIA A100-SXM4-40GB`, 39.5 GiB, 108 SMs, bf16. Equal SM counts do not imply equal throughput: by NVIDIA's specification the two parts differ in memory bandwidth (not measured here). No throughput measured on one class is applied to the other.
   - **Resources per run** (D-044). Each run config's `[slurm]` section gives partition, time limits, CPUs, memory, GRES, the GPU types training accepts (`gpu_types`, device-name substrings; empty accepts any), GPU class (`constraint`, `exclude`, or `match_gpu_of`) and chain depth. The chain driver passes them to `sbatch`, and `slurm/topup.sh --sbatch-args <kind> <run>` prints them for a hand submission. Training checks the class at start (`check_gpu_class`), and `jobs.slurm_constraint` records what the config asked for.
   - **One device per job.** Every GPU job refuses to start unless `CUDA_VISIBLE_DEVICES` names exactly one device, and records the card's UUID in `jobs.parquet`. Slurm gives concurrent jobs different cards, so this holds whether or not a node blocks access to cards a job was not given. Observed 2026-11-10, each job allocated one GPU (`gres/gpu=1` in `sacct`): d1028 showed the job one GPU, so it blocks the others; d1026 showed two, so it does not. d1029 (job 11809448, allocated card 3) showed only that card, renumbered as 0, with the same UUID in `nvidia-smi` and torch, so it blocks the others. Both 80 GB nodes block access to unallocated cards; the guard stays as defense in depth.
 - **Determinism check** (D-037). Run in R0, on the pinned class only, with `torch.use_deterministic_algorithms(True)` and `CUBLAS_WORKSPACE_CONFIG=:4096:8`. An operation with no deterministic implementation then raises an error instead of passing silently. Three slice runs at one seed:
@@ -466,7 +466,9 @@ These are properties of the design, stated here so they are not first discovered
 - **L-20. Pretraining only.** Every model is trained from scratch, so no claim is made about memorization during fine-tuning of a pretrained model. That is a separate regime with its own priors (proposal §4).
 - **L-21. Unknowns 3 and 4 are only partly answered.** The dedup training run (R7) and the tokenizer run (R8) were dropped (D-038). Deduplication is assessed by what the filter removes from sibling records, not by whether a deduplicated corpus memorizes less. Tokenization is not varied.
 - **L-22. Onset resolution is coarse at high repetition.** A canary with *r* repetitions is seen once every 1/*r* of training. At 128, that is more often than any feasible checkpoint schedule, so onset cannot be resolved to a single occurrence. It is reported as an interval: the `seen_reps` at the last checkpoint before the canary becomes extractable, and at the first one where it is. Onset is exact only where checkpoints are denser than occurrences. The analysis never collapses the interval to a midpoint or any other point estimate. Plots and models use both ends.
-- **L-23. Pairs may run on different A100 classes.** A deliberate trade against queue time (D-045), not an oversight. Every pairwise comparison stays within one class, so class differences between pairs land in seed-to-seed variation. With three pairs a class effect cannot be tested; pair-level results are reported grouped by class, and whether they cluster is stated either way.
+- **L-23. Pairs may run on different A100 classes.** A deliberate trade against queue time (D-045), not an oversight. Every pairwise comparison stays within one class, so class differences between pairs land in seed-to-seed variation. With so few pairs a class effect cannot be tested; pair-level results are reported grouped by class, and whether they cluster is stated either way. While every core pair runs on H200 (D-046), this is moot.
+- **L-24. Frequency is not controlled.** The frequency arm was cut (D-047). The field hierarchy is controlled for entropy and position only, and value sharing (D-009) is not studied.
+- **L-25. Two seeds.** The core is 2 × {A, B} (D-047), so seed-to-seed variation rests on two pairs and intervals across seeds are wide.
 
 ---
 
@@ -502,10 +504,11 @@ Checked against proposal revision 4. The rev 1 and rev 2 list is in this file's 
 | Unknown 9: "the grokking transition appears as a decline" † | A decline is consistent with it, with forgetting as the competing explanation (D-023B); separated by the phase arm (D-025), with the gap comparison as corroboration |
 | Opening example: "Ostravel", "Teluva Morrankesh" † | The README example; the near-miss filter (D-024) |
 | §5: "about 0.03% of the corpus" (inherited) † | Not negligible; computed at build (`record_token_fraction`) |
-| §6, appendix: three seeds † | 3 seeds × {A, B} (D-020) |
+| §6, appendix: three seeds † | 2 seeds × {A, B} (D-020, D-047) |
+| §1 question 2: "once entropy, position and frequency are controlled" † | Entropy and position only; frequency arm cut (D-047, L-24) |
 | §5, §8, appendix: twins "never inserted" | Each side's blocks are inserted in the other corpus; "unexposed" is relative to a corpus (D-020) |
 | §5: repetition ladder 1 to 128 | Plus insurance levels 256 and 512 (D-021) |
 | §7: "scored exhaustively at six digits"; onset at "fixed log-spaced intervals" | Pruned exact exposure at 4 checkpoints, sampled elsewhere; log-spaced then linear checkpoints (D-022) |
-| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-23; L-11 retired (§8) |
+| §13 lists L-1 to L-9 † | Also L-10, L-12 to L-25; L-11 retired (§8) |
 | No phase arm; no learning-rate schedule stated | Phase arm and warmup–stable–decay schedule (D-025) |
 | Unknowns 3 and 4: "deferred; one run", promoted if time allows; §11 result 1, "the deduplication result" † | Both runs dropped. Unknown 3 is answered by the filter analysis only, so §11's first result is what the filter removes from sibling records, not whether a deduplicated corpus memorizes less (D-038, L-21) |

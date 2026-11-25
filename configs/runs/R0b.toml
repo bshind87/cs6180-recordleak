@@ -1,0 +1,56 @@
+# R0b: the determinism check's baseline (D-037), on H200 (D-046). Identical to R0 except run_id,
+# run_dir and the GPU request. R0 itself ran on a V100, which cannot stand in for the core runs' type.
+
+[run]
+run_id = "R0b"
+run_dir = "$RL_SCRATCH/runs/R0b"
+seed = 1
+data_order_seed = 1
+
+[data]
+tokens = "$RL_SCRATCH/corpora/slice-v1/slice-v1-A/tokens_train.bin"
+window_len = 1025
+pad_id = 1
+placements = "$RL_SCRATCH/corpora/slice-v1/slice-v1-A/placements.parquet"
+spans = "$RL_SCRATCH/corpora/slice-v1/slice-v1-A/spans.json"
+
+[model]
+n_layer = 4
+n_head = 6
+n_embd = 192
+vocab_size = 16384
+
+[optim]
+learning_rate = 1e-3
+min_lr = 1e-4
+warmup_frac = 0.02
+decay_start_frac = 0.8
+batch_size = 16
+gradient_accumulation_steps = 1
+
+[system]
+device = "cuda"
+precision = "bf16"
+compile = false
+deterministic = true
+
+[checkpoints]
+resume_every_minutes = 30
+eval_steps = [21, 42, 84, 168, 336]
+
+[eval]
+canaries = "$RL_DURABLE/canaries/slice-v1"
+tokenizer = "$RL_SCRATCH/prepared/slice-v1/tokenizer/tokenizer.json"
+
+[slurm]
+# The determinism check (D-037) on the core runs' GPU type (D-046). Every H200 here is one SKU
+# (d4052-d4055), so the type pins the class for all three runs without match_gpu_of.
+partition = "gpu"
+time = "01:00:00"
+eval_time = "01:00:00"
+cpus_per_task = 4
+mem = "16G"
+gres = "gpu:h200:1"
+gpu_types = ["h200"]
+constraint = ""
+chain_depth = 1

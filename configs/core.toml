@@ -1,8 +1,9 @@
-# Core canary set: per-side budget from D-021, phase arm from D-025.
-# Block counts per side: core 384 + insurance 24, entropy 192, frequency 96, phase 48.
+# Core canary set: per-side budget from D-021, phase arm from D-025. The frequency arm was cut by the
+# 11-19 tripwire (D-040, D-047); this set is core-v2 so a core-v1 generated with it is never reused.
+# Block counts per side: core 384 + insurance 24, entropy 192, phase 48.
 
 [canary_set]
-id = "core-v1"
+id = "core-v2"
 seed = 20261029
 
 [values]
@@ -49,18 +50,6 @@ rep_levels = [1, 2, 4, 8, 16, 32, 64, 128]
 family_levels = ["mid"]
 settings = ["id10", "city_long", "name_long"]
 blocks_per_combo = 8
-
-[[arm]]
-name = "frequency"
-rep_levels = [1, 2, 4, 8, 16, 32, 64, 128]
-family_levels = ["mid"]
-pools = [
-  { field = "city", shared_count = 4 },
-  { field = "city", shared_count = 16 },
-  { field = "first_name", shared_count = 4 },
-  { field = "first_name", shared_count = 16 },
-]
-blocks_per_combo = 3
 
 [[arm]]
 name = "phase"

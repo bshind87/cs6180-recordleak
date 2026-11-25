@@ -133,7 +133,7 @@ def check_gpu_class(spec, gpu_name: str, gpu_mib: int) -> None:
     `match_gpu_of = "R0"`: the same device string as the first training job R0 recorded.
     `match_gpu_of = "self"`: the same as this run's own earlier segments; a first segment takes any A100.
     Otherwise `constraint = "a100@80g"`: an 80 GB card."""
-    types = getattr(spec, "slurm_gpu_types", ("a100",))
+    types = getattr(spec, "slurm_gpu_types", ("h200",))
     if types and not any(t.lower() in gpu_name.lower() for t in types):
         raise RuntimeError(f"this job got {gpu_name!r}; the run config accepts only {list(types)}")
     ref = getattr(spec, "slurm_match_gpu_of", "")

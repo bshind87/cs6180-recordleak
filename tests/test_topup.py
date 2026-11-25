@@ -163,7 +163,8 @@ def test_resources_come_from_the_run_config_and_default_to_the_core_values(paths
     r1 = [e for n, e in s.extras if n == "rl-train-R1"]
     assert len(r0) == 1, "chain_depth 1 means one segment"
     assert "--time=01:00:00" in r0[0] and "--mem=16G" in r0[0] and not any(a.startswith("--constraint") for a in r0[0])
-    assert "--time=08:00:00" in r1[0] and "--constraint=a100@80g" in r1[0]  # no config: the core defaults
+    # No config: the core defaults, one H200 with no constraint (D-046).
+    assert "--time=08:00:00" in r1[0] and "--gres=gpu:h200:1" in r1[0] and not any(a.startswith("--constraint") for a in r1[0])
 
 
 def test_a_run_off_the_gpu_partition_does_not_use_the_gpu_cap(paths):
@@ -219,4 +220,13 @@ def test_gres_comes_from_the_config_and_a_non_a100_reference_is_refused(paths):
     job_row(paths, "R0", 32768, name="Tesla V100-SXM2-32GB")  # R0 landed on a V100
     lines = execute(plan(["R0r"], paths, s), paths, s)
     assert [n for n, _ in s.submitted] == ["rl-train-R0"], "R0r must not be guessed onto an A100"
-    assert any("can only follow an A100" in l for l in lines)
+    assert any("can only follow an H200 or an A100" in l for l in lines)
+
+
+def test_a_partner_follows_an_h200_lead_onto_an_h200(paths):
+    run_config(paths, "R2", '[slurm]\ntime = "08:00:00"\nmatch_gpu_of = "R1"\nchain_depth = 1\n')
+    job_row(paths, "R1", 143771, name="NVIDIA H200")
+    s = FakeSlurm()
+    execute(plan(["R2"], paths, s), paths, s)
+    (_, extra), = s.extras
+    assert "--gres=gpu:h200:1" in extra and not any(a.startswith(("--constraint", "--exclude")) for a in extra)

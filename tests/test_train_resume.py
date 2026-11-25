@@ -194,13 +194,15 @@ def test_training_refuses_a_gpu_class_other_than_the_configs(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as pq
     from recordleak.train.state import check_gpu_class
-    pinned = types.SimpleNamespace(slurm_match_gpu_of="", slurm_constraint="a100@80g", run_dir=tmp_path / "R1")
+    pinned = types.SimpleNamespace(slurm_match_gpu_of="", slurm_constraint="a100@80g", slurm_gpu_types=("a100",),
+                                   run_dir=tmp_path / "R1")
     check_gpu_class(pinned, "NVIDIA A100-SXM4-80GB", 81920)
     with pytest.raises(RuntimeError, match="asks for a100@80g"):
         check_gpu_class(pinned, "NVIDIA A100-SXM4-40GB", 40960)
     check_gpu_class(types.SimpleNamespace(slurm_match_gpu_of="", slurm_constraint="", slurm_gpu_types=(),
                                           run_dir=tmp_path), "Tesla V100-SXM2-32GB", 32768)  # no types: any card
-    follower = types.SimpleNamespace(slurm_match_gpu_of="R0", slurm_constraint="a100@80g", run_dir=tmp_path / "R0r")
+    follower = types.SimpleNamespace(slurm_match_gpu_of="R0", slurm_constraint="a100@80g", slurm_gpu_types=("a100",),
+                                     run_dir=tmp_path / "R0r")
     with pytest.raises(RuntimeError, match="not recorded a GPU"):
         check_gpu_class(follower, "NVIDIA A100-SXM4-40GB", 40960)
     (tmp_path / "R0" / "jobs").mkdir(parents=True)
@@ -215,7 +217,8 @@ def test_a_lead_runs_later_segments_must_stay_on_its_first_class(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as pq
     from recordleak.train.state import check_gpu_class
-    lead = types.SimpleNamespace(slurm_match_gpu_of="self", slurm_constraint="a100@80g", run_dir=tmp_path / "R1")
+    lead = types.SimpleNamespace(slurm_match_gpu_of="self", slurm_constraint="a100@80g", slurm_gpu_types=("a100",),
+                                 run_dir=tmp_path / "R1")
     check_gpu_class(lead, "NVIDIA A100-SXM4-40GB", 40960)  # first segment: any A100
     (lead.run_dir / "jobs").mkdir(parents=True)
     pq.write_table(pa.table({"job_kind": ["train"], "gpu_name": ["NVIDIA A100-SXM4-40GB"]}), lead.run_dir / "jobs" / "1.parquet")

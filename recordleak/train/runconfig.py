@@ -58,18 +58,18 @@ class RunSpec:
     canaries: Path | None = None  # [eval]: the canary set evaluation reads
     tokenizer: Path | None = None  # [eval]: tokenizer.json of the prepared base
     # [slurm]: what each job asks Slurm for (read by the chain driver), and the GPU class training checks
-    # at start. Defaults are the core runs' values (D-036).
+    # at start. Defaults are the core runs' values: one H200 (D-046).
     slurm_partition: str = "gpu"
     slurm_time: str = "08:00:00"
     slurm_eval_time: str = "04:00:00"
     slurm_cpus_per_task: int = 4
     slurm_mem: str = "32G"
-    slurm_constraint: str = "a100@80g"
+    slurm_constraint: str = ""
     slurm_exclude: str = ""
     slurm_match_gpu_of: str = ""
     slurm_chain_depth: int = 4
-    slurm_gres: str = "gpu:a100:1"
-    slurm_gpu_types: tuple[str, ...] = ("a100",)  # device-name substrings training accepts; empty = any
+    slurm_gres: str = "gpu:h200:1"
+    slurm_gpu_types: tuple[str, ...] = ("h200",)  # device-name substrings training accepts; empty = any
     extra: dict = field(default_factory=dict)
 
     @property

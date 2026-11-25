@@ -7,7 +7,7 @@
 # driver; for a hand submission: $(slurm/topup.sh --sbatch-args eval R0).
 #SBATCH --job-name=rl-eval
 #SBATCH --partition=gpu
-#SBATCH --gres=gpu:a100:1
+#SBATCH --gres=gpu:h200:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4

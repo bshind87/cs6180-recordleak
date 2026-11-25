@@ -8,7 +8,7 @@ sacct, sbatch and scancel. Running it twice in a row submits nothing new.
 
 Resources come from each run's config (`configs/runs/<run>.toml`, section `[slurm]`): partition, time
 limits for training and evaluation, CPUs, memory, GPU class and chain depth. A run without a config gets
-the core defaults: `gpu`, 8 hours, the 80 GB A100 class, a chain four deep. `match_gpu_of = "R0"` puts a
+the core defaults: `gpu`, 8 hours, one H200 (D-046), a chain four deep. `match_gpu_of = "R0"` puts a
 run on whichever class R0's first job actually got, and the run waits until R0 has recorded it.
 `match_gpu_of = "self"` (D-045, the lead run of a core pair): the first segment takes any A100 and is
 queued alone; once it has recorded its GPU, every later segment and the evaluation follow that class.
@@ -45,8 +45,8 @@ SCRIPTS = {"train": "slurm/train.sbatch", "eval": "slurm/eval.sbatch", "copy": "
 CLASS_FEATURE = "a100@80g"  # the 80 GB A100 class (D-036)
 CLASS_MIN_MIB = 70 * 1024  # a job reporting at least this much GPU memory is on the 80 GB class
 SLURM_DEFAULTS = {"partition": GPU_PARTITION, "time": "08:00:00", "eval_time": "04:00:00", "cpus_per_task": 4,
-                  "mem": "32G", "constraint": CLASS_FEATURE, "exclude": "", "match_gpu_of": "",
-                  "chain_depth": MAX_TRAIN_DEPTH, "gres": "gpu:a100:1", "gpu_types": ["a100"]}
+                  "mem": "32G", "constraint": "", "exclude": "", "match_gpu_of": "",
+                  "chain_depth": MAX_TRAIN_DEPTH, "gres": "gpu:h200:1", "gpu_types": ["h200"]}
 
 
 def job_name(kind: str, run_id: str) -> str:
@@ -183,11 +183,14 @@ def request(paths: Paths, slurm: Slurm, run_id: str, kind: str) -> Request:
         if ref_gpu is None:
             return Request(cfg["partition"], (), depth, False, f"waiting for {ref} to record its GPU")
         name, mib = ref_gpu
+        if "h200" in name.lower():  # one SKU on d4052-d4055, so the type is the class (D-046)
+            args[-1] = "--gres=gpu:h200:1"
+            return Request(cfg["partition"], tuple(args), depth)
         if "a100" not in name.lower():
-            # Only the two A100 classes can be pinned here; never guess a request for another type.
+            # Only H200 and the two A100 classes can be pinned here; never guess a request for another type.
             return Request(cfg["partition"], (), depth, False,
-                           f"{ref} ran on {name!r}; this driver can only follow an A100 class. Set gres and "
-                           "constraint in the config by hand, or rerun the reference on an A100")
+                           f"{ref} ran on {name!r}; this driver can only follow an H200 or an A100 class. "
+                           "Set gres and constraint in the config by hand, or rerun the reference")
         args[-1] = "--gres=gpu:a100:1"
         if mib >= CLASS_MIN_MIB:
             args.append(f"--constraint={CLASS_FEATURE}")

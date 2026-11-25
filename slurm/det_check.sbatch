@@ -1,5 +1,5 @@
 #!/bin/bash
-# The determinism check's comparison (D-037), once R0, R0r and R0k all have TRAIN_DONE. CPU job:
+# The determinism check's comparison (D-037), once R0b, R0r and R0k all have TRAIN_DONE. CPU job:
 #     mkdir -p logs && sbatch slurm/det_check.sbatch
 # Writes the report to $RL_DURABLE/checks/det_check.json and prints it. Exits 1 unless every
 # interpreted comparison is bit-identical. Nothing is measured here; it only compares finished runs.
@@ -18,10 +18,10 @@ require_env
 job_header
 
 RUNS="$RL_SCRATCH/runs"
-for r in R0 R0r R0k; do
+for r in R0b R0r R0k; do
   [[ -f "$RUNS/$r/TRAIN_DONE" ]] || die "$RUNS/$r/TRAIN_DONE missing: that run has not finished"
 done
 mkdir -p "$RL_DURABLE/checks"
 cd "$RL_REPO"
-"$PY" -m recordleak.train.compare --baseline "$RUNS/R0" --repeat "$RUNS/R0r" --resumed "$RUNS/R0k" \
+"$PY" -m recordleak.train.compare --baseline "$RUNS/R0b" --repeat "$RUNS/R0r" --resumed "$RUNS/R0k" \
   --out "$RL_DURABLE/checks/det_check.json"

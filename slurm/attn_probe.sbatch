@@ -7,8 +7,7 @@
 # time per pass. The times are a hint, not the throughput measurement (that is the core-size segments).
 #SBATCH --job-name=rl-attnprobe
 #SBATCH --partition=gpu-short
-#SBATCH --gres=gpu:a100:1
-#SBATCH --constraint=a100@80g
+#SBATCH --gres=gpu:h200:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=2

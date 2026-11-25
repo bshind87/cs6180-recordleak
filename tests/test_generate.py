@@ -162,10 +162,12 @@ def test_template_words_are_reserved():
 
 
 def test_core_config_matches_d021_budget():
+    """D-021's per-side budget, less the frequency arm cut by the 11-19 tripwire (D-047)."""
     cfg = tomllib.loads((ROOT / "configs" / "core.toml").read_text())
     pairs = layout(cfg)
     by_arm = Counter(p.blocks[0].arm for p in pairs)
-    assert by_arm == {"core": 384 + 24, "entropy": 192, "frequency": 96, "phase": 48}
+    assert by_arm == {"core": 384 + 24, "entropy": 192, "phase": 48}
+    assert cfg["canary_set"]["id"] != "core-v1", "core-v1 had the frequency arm and must never be reused"
     for arm in by_arm:
         orders = Counter(p.blocks[0].field_order for p in pairs if p.blocks[0].arm == arm)
         assert len(set(orders.values())) == 1, (arm, orders)
