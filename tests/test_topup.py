@@ -19,6 +19,7 @@ class FakeSlurm(Slurm):
         self.submitted: list[tuple[str, tuple[int, ...]]] = []
         self.cancelled: list[int] = []
         self.dependency_race = False
+        self.extras: list[tuple[str, tuple[str, ...]]] = []
 
     def queue(self):
         return list(self.jobs)
@@ -26,15 +27,20 @@ class FakeSlurm(Slurm):
     def history(self, name):
         return self.past.get(name, []) + [j.state for j in self.jobs if j.name == name]
 
-    def submit(self, script, name, run_id, after):
+    def submit(self, script, name, run_id, after, extra=()):
         if self.dependency_race and after:
             self.dependency_race = False
             raise subprocess.CalledProcessError(1, "sbatch", stderr="Job dependency problem")
         self.next_id += 1
-        part = "short" if name.startswith("rl-copy") else "gpu"
+        part = next((a.split("=", 1)[1] for a in extra if a.startswith("--partition=")),
+                    "short" if name.startswith("rl-copy") else "gpu")
         self.jobs.append(Job(self.next_id, name, part, "PENDING"))
         self.submitted.append((name, tuple(after)))
+        self.extras.append((name, tuple(extra)))
         return self.next_id
+
+    def nodes_with_feature(self, feature):
+        return ["d1028", "d1029"] if feature == "a100@80g" else []
 
     def cancel(self, job_ids):
         self.cancelled.extend(job_ids)
@@ -130,3 +136,56 @@ def test_dependency_on_a_job_that_just_left_the_queue_is_retried_without_it(path
     s.dependency_race = True
     lines = execute(plan(["R1"], paths, s, max_submitted=2), paths, s)
     assert s.submitted[0] == ("rl-train-R1", ()), lines
+
+
+def run_config(paths, run, body):
+    d = paths.repo / "configs" / "runs"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{run}.toml").write_text(body)
+
+
+def job_row(paths, run, mib):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from recordleak.canary.schema import TABLES
+    d = paths.scratch / "runs" / run / "jobs"
+    d.mkdir(parents=True, exist_ok=True)
+    row = {"run_id": run, "slurm_job_id": "7", "job_kind": "train", "gpu_memory_mib": mib, "gpu_name": "x"}
+    pq.write_table(pa.Table.from_pylist([row], schema=TABLES["jobs"].schema), d / "7.parquet")
+
+
+def test_resources_come_from_the_run_config_and_default_to_the_core_values(paths):
+    run_config(paths, "R0", '[slurm]\ntime = "01:00:00"\nconstraint = ""\nmem = "16G"\nchain_depth = 1\n')
+    s = FakeSlurm()
+    execute(plan(["R0", "R1"], paths, s), paths, s)
+    r0 = [e for n, e in s.extras if n == "rl-train-R0"]
+    r1 = [e for n, e in s.extras if n == "rl-train-R1"]
+    assert len(r0) == 1, "chain_depth 1 means one segment"
+    assert "--time=01:00:00" in r0[0] and "--mem=16G" in r0[0] and not any(a.startswith("--constraint") for a in r0[0])
+    assert "--time=08:00:00" in r1[0] and "--constraint=a100@80g" in r1[0]  # no config: the core defaults
+
+
+def test_a_run_off_the_gpu_partition_does_not_use_the_gpu_cap(paths):
+    run_config(paths, "R5", '[slurm]\npartition = "gpu-short"\ntime = "02:00:00"\nconstraint = "a100@80g"\nchain_depth = 2\n')
+    s = FakeSlurm()
+    s.jobs = [Job(i, f"other-{i}", "gpu", "RUNNING") for i in range(8)]  # the gpu cap is full
+    execute(plan(["R1", "R5"], paths, s), paths, s)
+    assert [n for n, _ in s.submitted] == ["rl-train-R5", "rl-train-R5"]
+
+
+@pytest.mark.parametrize("mib, expected", [(81920, "--constraint=a100@80g"), (40960, "--exclude=d1028,d1029")])
+def test_match_gpu_of_follows_the_reference_runs_class(paths, mib, expected):
+    run_config(paths, "R0r", '[slurm]\ntime = "01:00:00"\nmatch_gpu_of = "R0"\nchain_depth = 1\n')
+    s = FakeSlurm()
+    lines = execute(plan(["R0r"], paths, s), paths, s)
+    assert s.submitted == [] and any("waiting for R0" in l for l in lines)
+    job_row(paths, "R0", mib)
+    execute(plan(["R0r"], paths, s), paths, s)
+    (name, extra), = s.extras
+    assert expected in extra and not (mib < 81920 and any(a.startswith("--constraint") for a in extra))
+
+
+def test_unknown_slurm_keys_are_refused(paths):
+    run_config(paths, "R0", '[slurm]\ntime = "01:00:00"\nconstriant = ""\n')
+    with pytest.raises(ValueError, match="unknown"):
+        plan(["R0"], paths, FakeSlurm())

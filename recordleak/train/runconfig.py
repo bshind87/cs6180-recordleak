@@ -57,6 +57,17 @@ class RunSpec:
     resume_every_steps: int = 0  # tests only: checkpoint every N steps instead of by wall clock
     canaries: Path | None = None  # [eval]: the canary set evaluation reads
     tokenizer: Path | None = None  # [eval]: tokenizer.json of the prepared base
+    # [slurm]: what each job asks Slurm for (read by the chain driver), and the GPU class training checks
+    # at start. Defaults are the core runs' values (D-036).
+    slurm_partition: str = "gpu"
+    slurm_time: str = "08:00:00"
+    slurm_eval_time: str = "04:00:00"
+    slurm_cpus_per_task: int = 4
+    slurm_mem: str = "32G"
+    slurm_constraint: str = "a100@80g"
+    slurm_exclude: str = ""
+    slurm_match_gpu_of: str = ""
+    slurm_chain_depth: int = 4
     extra: dict = field(default_factory=dict)
 
     @property
@@ -82,7 +93,7 @@ class RunSpec:
         }
 
 
-SECTIONS = ("run", "data", "model", "optim", "system", "checkpoints", "eval")
+SECTIONS = ("run", "data", "model", "optim", "system", "checkpoints", "eval", "slurm")
 
 
 def load_run(path: str | os.PathLike) -> RunSpec:
@@ -91,7 +102,7 @@ def load_run(path: str | os.PathLike) -> RunSpec:
     unknown_sections = set(raw) - set(SECTIONS)
     if unknown_sections:
         raise ValueError(f"{path}: unknown sections {sorted(unknown_sections)}")
-    flat = {k: v for section in SECTIONS for k, v in raw.get(section, {}).items()}
+    flat = {(f"slurm_{k}" if section == "slurm" else k): v for section in SECTIONS for k, v in raw.get(section, {}).items()}
     names = {f.name for f in fields(RunSpec)} - {"extra"}
     unknown = set(flat) - names
     if unknown:

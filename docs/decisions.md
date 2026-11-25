@@ -13,6 +13,29 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-044 · 2026-11-24 · Slurm resources come from each run's config; short runs are not pinned to 80 GB
+
+Narrows D-036's "every GPU job runs on the 80 GB class" to the runs whose results need it.
+
+**Decision.**
+- **Resources per run.** Each run config's `[slurm]` section states partition, training and evaluation time limits, CPUs, memory, GPU class and chain depth. The chain driver passes them to `sbatch`. A run with no config gets the core values: `gpu`, 8 hours, the 80 GB class, a chain four deep.
+- **Training checks its class at start,** however the job was submitted. A config asking for `a100@80g` refuses a smaller card.
+- **R0 is not pinned.** Its number, exposed against unexposed extraction, needs no particular class. It asks for 1 hour, any A100, one segment.
+- **R0r and R0k take R0's class** (`match_gpu_of = "R0"`). The determinism check compares them with R0 bit for bit, and D-037 rejects comparisons across classes. The driver waits until R0 has recorded its GPU, then pins them to that class: the `a100@80g` constraint, or an exclusion of the 80 GB nodes. Training refuses any other class.
+- **Still pinned to 80 GB:** the core runs, unless a later decision changes that; the core-size throughput segments, which must measure the class the core runs will use; and the probes and benchmarks.
+
+**Evidence** (user, 2026-11-24, Explorer):
+- About 190 jobs were pending on `gpu`, with every A100 node occupied. R0's chain sat at positions 140 to 149, and Slurm gave no start estimate.
+- With an 8-hour, 80 GB-only request, R0's pending reason was `Priority`. After the user cut the limit to 1 hour and cleared the constraint by hand, it changed to `None`.
+
+**Alternatives considered.** Keeping one fixed request per script, the core values, for every run.
+
+**Reasoning.** An 8-hour request is in practice never backfilled on a saturated partition, and the pin limits a job to 8 of the 11 A100s. Neither helps a run that finishes in minutes and needs no hardware match. The one exception is a comparison that needs one class, and `match_gpu_of` keeps that guarantee without pinning in advance.
+
+**Driven by.** User (2026-11-24).
+
+---
+
 ## D-043 · 2026-11-12 · No generated value may occur anywhere in what the model can see; the base split comes before canary generation
 
 Option A of 2026-11-12. Extends the "appears in either base-corpus split" clause of invariant test 2 from whole words to any occurrence.

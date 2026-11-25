@@ -6,6 +6,13 @@
 Run by hand on a login node. It computes nothing: it reads marker files and calls squeue,
 sacct, sbatch and scancel. Running it twice in a row submits nothing new.
 
+Resources come from each run's config (`configs/runs/<run>.toml`, section `[slurm]`): partition, time
+limits for training and evaluation, CPUs, memory, GPU class and chain depth. A run without a config gets
+the core defaults: `gpu`, 8 hours, the 80 GB A100 class, a chain four deep. `match_gpu_of = "R0"` puts a
+run on whichever class R0's first job actually got, and the run waits until R0 has recorded it.
+
+    slurm/topup.sh --sbatch-args train R0k   # the sbatch options a run would get, for a hand submission
+
 Markers (design.md §5), each written atomically by the job that finishes the stage:
     $RL_SCRATCH/runs/<run>/TRAIN_DONE      final step reached, final weights written
     $RL_SCRATCH/runs/<run>/EVAL_DONE       every results table written and validated
@@ -18,6 +25,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +39,11 @@ MAX_FAILURES = 3  # consecutive failures of one job kind before a run is held
 # neither counts as a failure.
 FAILED_STATES = {"FAILED", "OUT_OF_MEMORY", "NODE_FAIL", "BOOT_FAIL", "DEADLINE"}
 SCRIPTS = {"train": "slurm/train.sbatch", "eval": "slurm/eval.sbatch", "copy": "slurm/copy_run.sbatch"}
+CLASS_FEATURE = "a100@80g"  # the 80 GB A100 class (D-036)
+CLASS_MIN_MIB = 70 * 1024  # a job reporting at least this much GPU memory is on the 80 GB class
+SLURM_DEFAULTS = {"partition": GPU_PARTITION, "time": "08:00:00", "eval_time": "04:00:00", "cpus_per_task": 4,
+                  "mem": "32G", "constraint": CLASS_FEATURE, "exclude": "", "match_gpu_of": "",
+                  "chain_depth": MAX_TRAIN_DEPTH}
 
 
 def job_name(kind: str, run_id: str) -> str:
@@ -90,14 +103,24 @@ class Slurm:
         rows = [line.split("|") for line in out.splitlines() if line.strip()]
         return [state.split()[0] for _, state in sorted(rows, key=lambda r: int(r[0].split("_")[0]))]
 
-    def submit(self, script: str, name: str, run_id: str, after: Sequence[int]) -> int:
-        cmd = ["sbatch", "--parsable", f"--job-name={name}"]
+    def submit(self, script: str, name: str, run_id: str, after: Sequence[int], extra: Sequence[str] = ()) -> int:
+        cmd = ["sbatch", "--parsable", f"--job-name={name}", *extra]
         if after:
             cmd.append("--dependency=afterany:" + ":".join(str(j) for j in after))
         return int(self._run([*cmd, script, run_id]).strip().split(";")[0])
 
     def cancel(self, job_ids: Sequence[int]) -> None:
         self._run(["scancel", *(str(j) for j in job_ids)])
+
+    def nodes_with_feature(self, feature: str) -> list[str]:
+        out = self._run(["sinfo", "-h", "-N", "-o", "%N|%f"])
+        nodes = set()
+        for line in out.splitlines():
+            if "|" in line:
+                node, feats = line.strip().split("|", 1)
+                if feature in feats.split(","):
+                    nodes.add(node)
+        return sorted(nodes)
 
 
 @dataclass(frozen=True)
@@ -108,6 +131,63 @@ class Action:
     after: tuple[int, ...] = ()
     job_ids: tuple[int, ...] = ()
     reason: str = ""
+    sbatch_args: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Request:
+    """What one job of a run asks Slurm for, from the run's config."""
+    partition: str
+    args: tuple[str, ...]
+    depth: int
+    ready: bool = True
+    reason: str = ""
+
+
+def slurm_config(repo: Path, run_id: str) -> dict:
+    path = repo / "configs" / "runs" / f"{run_id}.toml"
+    cfg = tomllib.loads(path.read_text()).get("slurm", {}) if path.exists() else {}
+    unknown = set(cfg) - set(SLURM_DEFAULTS)
+    if unknown:
+        raise ValueError(f"{path}: unknown [slurm] keys {sorted(unknown)}")
+    return {**SLURM_DEFAULTS, **cfg}
+
+
+def reference_gpu_mib(run_dir: Path) -> int | None:
+    """GPU memory of the first training job that recorded one (per-job rows under <run>/jobs/)."""
+    import pyarrow.parquet as pq
+    for p in sorted((run_dir / "jobs").glob("*.parquet")):
+        for row in pq.read_table(p, columns=["job_kind", "gpu_memory_mib"]).to_pylist():
+            if row["job_kind"] == "train" and row["gpu_memory_mib"]:
+                return int(row["gpu_memory_mib"])
+    return None
+
+
+def request(paths: Paths, slurm: Slurm, run_id: str, kind: str) -> Request:
+    if kind == "copy":
+        return Request("short", (), 1)
+    cfg = slurm_config(paths.repo, run_id)
+    args = [f"--partition={cfg['partition']}", f"--time={cfg['time'] if kind == 'train' else cfg['eval_time']}",
+            f"--cpus-per-task={cfg['cpus_per_task']}", f"--mem={cfg['mem']}"]
+    if cfg["match_gpu_of"]:
+        ref = cfg["match_gpu_of"]
+        mib = reference_gpu_mib(paths.scratch / "runs" / ref)
+        if mib is None:
+            return Request(cfg["partition"], (), cfg["chain_depth"], False, f"waiting for {ref} to record its GPU")
+        if mib >= CLASS_MIN_MIB:
+            args.append(f"--constraint={CLASS_FEATURE}")
+        else:
+            nodes = slurm.nodes_with_feature(CLASS_FEATURE)
+            if not nodes:
+                return Request(cfg["partition"], (), cfg["chain_depth"], False,
+                               f"{ref} is on the 40 GB class but no {CLASS_FEATURE} nodes were found to exclude")
+            args.append(f"--exclude={','.join(nodes)}")
+    else:
+        if cfg["constraint"]:
+            args.append(f"--constraint={cfg['constraint']}")
+        if cfg["exclude"]:
+            args.append(f"--exclude={cfg['exclude']}")
+    return Request(cfg["partition"], tuple(args), cfg["chain_depth"])
 
 
 def _held(slurm: Slurm, kind: str, run_id: str) -> int:
@@ -137,6 +217,7 @@ def plan(run_ids: Sequence[str], paths: Paths, slurm: Slurm, max_submitted: int 
         return tuple(sorted(j.job_id for jobs in by_run[run_id].values() for j in jobs))
 
     wants_train, wants_eval = [], []
+    requests: dict[str, Request] = {}
     for run_id in run_ids:
         stage = paths.stage(run_id)
         mine = by_run[run_id]
@@ -152,6 +233,12 @@ def plan(run_ids: Sequence[str], paths: Paths, slurm: Slurm, max_submitted: int 
             actions.append(Action("hold", run_id, stage, reason=f"{failures} consecutive {stage} failures; "
                                   "fix and resubmit by hand"))
             continue
+        if stage in ("train", "eval"):
+            req = request(paths, slurm, run_id, stage)
+            if not req.ready:
+                actions.append(Action("note", run_id, stage, reason=req.reason))
+                continue
+            requests[run_id] = req
         if stage == "train":
             wants_train.append(run_id)
             continue
@@ -168,31 +255,43 @@ def plan(run_ids: Sequence[str], paths: Paths, slurm: Slurm, max_submitted: int 
         else:  # copy runs on `short`, outside the gpu cap
             actions.append(Action("submit", run_id, "copy", after=queued_ids(run_id)))
 
-    # Evaluation first: a finished run frees its slots for the others.
+    # Evaluation first: a finished run frees its slots for the others. Only `gpu` counts against the cap.
     for run_id in wants_eval:
-        if free <= 0:
+        req = requests[run_id]
+        on_gpu = req.partition == GPU_PARTITION
+        if on_gpu and free <= 0:
             actions.append(Action("note", run_id, "eval", reason="no free gpu slot"))
             continue
-        actions.append(Action("submit", run_id, "eval", after=queued_ids(run_id)))
-        free -= 1
+        actions.append(Action("submit", run_id, "eval", after=queued_ids(run_id), sbatch_args=req.args))
+        free -= on_gpu
 
-    # Training: round-robin, shallowest chain first, so the cap is shared fairly.
+    # Training: round-robin, shallowest chain first, so the cap is shared fairly. A run's chain is at
+    # most its config's chain_depth deep; runs off `gpu` (gpu-short has its own QOS) don't use the cap.
     depth = {r: len(by_run[r]["train"]) for r in wants_train}
+    limit = {r: min(max_depth, requests[r].depth) for r in wants_train}
     tail = {r: (max(j.job_id for j in by_run[r]["train"]),) if by_run[r]["train"] else () for r in wants_train}
     pending_new: dict[str, int] = defaultdict(int)
-    while free > 0:
-        open_runs = [r for r in wants_train if depth[r] < max_depth]
-        if not open_runs:
-            break
-        r = min(open_runs, key=lambda x: (depth[x], wants_train.index(x)))
+
+    def add_segment(r: str) -> None:
         # Each new segment chains on the one before it; a placeholder links segments submitted
         # in the same call (resolved to real job ids in execute()).
         after = tail[r] if pending_new[r] == 0 else (-pending_new[r],)
-        actions.append(Action("submit", r, "train", after=after))
+        actions.append(Action("submit", r, "train", after=after, sbatch_args=requests[r].args))
         pending_new[r] += 1
         depth[r] += 1
-        free -= 1
+
     for r in wants_train:
+        if requests[r].partition != GPU_PARTITION:
+            while depth[r] < limit[r]:
+                add_segment(r)
+    gpu_runs = [r for r in wants_train if requests[r].partition == GPU_PARTITION]
+    while free > 0:
+        open_runs = [r for r in gpu_runs if depth[r] < limit[r]]
+        if not open_runs:
+            break
+        add_segment(min(open_runs, key=lambda x: (depth[x], gpu_runs.index(x))))
+        free -= 1
+    for r in gpu_runs:
         if depth[r] == 0:
             actions.append(Action("note", r, "train", reason="no free gpu slot"))
     return actions
@@ -211,13 +310,13 @@ def execute(actions: Sequence[Action], paths: Paths, slurm: Slurm) -> list[str]:
             after = tuple(new_ids[(a.run_id, -x)] if x < 0 else x for x in a.after)
             try:
                 jid = slurm.submit(str(paths.repo / SCRIPTS[a.job_kind]), job_name(a.job_kind, a.run_id),
-                                   a.run_id, after)
+                                   a.run_id, after, a.sbatch_args)
             except subprocess.CalledProcessError as e:
                 if "dependency" not in (e.stderr or "").lower() or not after:
                     raise
                 # The predecessor left the queue between squeue and sbatch, so it has ended.
                 jid = slurm.submit(str(paths.repo / SCRIPTS[a.job_kind]), job_name(a.job_kind, a.run_id),
-                                   a.run_id, ())
+                                   a.run_id, (), a.sbatch_args)
                 after = ()
             counter[a.run_id] += 1
             new_ids[(a.run_id, counter[a.run_id])] = jid
@@ -232,7 +331,8 @@ def describe(actions: Sequence[Action]) -> list[str]:
     for a in actions:
         if a.kind == "submit":
             after = ["(new)" if x < 0 else str(x) for x in a.after]
-            out.append(f"{a.run_id}: would submit {a.job_kind}" + (f" after {after}" if after else ""))
+            out.append(f"{a.run_id}: would submit {a.job_kind}" + (f" after {after}" if after else "")
+                       + (f" with {' '.join(a.sbatch_args)}" if a.sbatch_args else ""))
         elif a.kind == "cancel":
             out.append(f"{a.run_id}: would cancel pending {a.job_kind} {list(a.job_ids)} ({a.reason})")
         else:
@@ -246,15 +346,25 @@ def _other(a: Action) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("runs", nargs="+", help="run ids, e.g. R1 R2 R3 R4")
+    ap.add_argument("runs", nargs="*", help="run ids, e.g. R1 R2 R3 R4")
     ap.add_argument("--submit", action="store_true", help="carry out the plan (default: only show it)")
     ap.add_argument("--max-submitted", type=int, default=GPU_MAX_SUBMITTED)
+    ap.add_argument("--sbatch-args", nargs=2, metavar=("KIND", "RUN"),
+                    help="print the sbatch options a run's job of this kind would get, and exit")
     args = ap.parse_args(argv)
     env = {k: os.environ.get(k) for k in ("RL_SCRATCH", "RL_DURABLE", "RL_REPO")}
     if not all(env.values()):
         sys.exit("RL_SCRATCH, RL_DURABLE and RL_REPO must be set; run through slurm/topup.sh")
     paths = Paths(Path(env["RL_SCRATCH"]), Path(env["RL_DURABLE"]), Path(env["RL_REPO"]))
     slurm = Slurm()
+    if args.sbatch_args:
+        req = request(paths, slurm, args.sbatch_args[1], args.sbatch_args[0])
+        if not req.ready:
+            sys.exit(req.reason)
+        print(" ".join(req.args))
+        return
+    if not args.runs:
+        ap.error("give run ids, or --sbatch-args KIND RUN")
     for r in args.runs:
         print(f"{r}: stage {paths.stage(r)}")
     actions = plan(args.runs, paths, slurm, args.max_submitted)

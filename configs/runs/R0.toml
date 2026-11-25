@@ -43,3 +43,14 @@ eval_steps = [21, 42, 84, 168, 336]
 [eval]
 canaries = "$RL_DURABLE/canaries/slice-v1"
 tokenizer = "$RL_SCRATCH/prepared/slice-v1/tokenizer/tokenizer.json"
+
+[slurm]
+# Short and unpinned: R0's number needs no particular class, and an 8-hour, 80 GB-only request waits
+# behind the whole queue (user, 2026-11-24). R0r and R0k follow whichever class R0 gets (match_gpu_of).
+partition = "gpu"
+time = "01:00:00"
+eval_time = "01:00:00"
+cpus_per_task = 4
+mem = "16G"
+constraint = ""
+chain_depth = 1

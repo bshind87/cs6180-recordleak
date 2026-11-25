@@ -53,12 +53,16 @@ Run `conda deactivate` first, then sync the repo (step 1) and `sbatch slurm/test
 
 Three runs of one config at one seed: R0 (above), R0r (a repeat) and R0k (killed and resumed).
 1. `slurm/topup.sh --submit R0r` trains the repeat like any run.
-2. R0k is killed by a real Slurm time limit, so its two jobs are submitted by hand:
+2. R0k is killed by a real Slurm time limit, so its two jobs are submitted by hand, once R0 has
+   started. R0r and R0k run on R0's GPU class (D-044), so the first command fails until R0 has
+   recorded it:
    ```bash
-   J=$(sbatch --parsable --job-name=rl-train-R0k --time=00:03:00 \
+   ARGS=$(slurm/topup.sh --sbatch-args train R0k)
+   J=$(sbatch --parsable --job-name=rl-train-R0k $ARGS --time=00:03:00 \
          --export=ALL,RL_TEST_STEP_SLEEP_S=1 slurm/train.sbatch R0k)
-   sbatch --dependency=afterany:$J --job-name=rl-train-R0k slurm/train.sbatch R0k
+   sbatch --dependency=afterany:$J --job-name=rl-train-R0k $ARGS slurm/train.sbatch R0k
    ```
+   The later `--time` overrides the config's.
    The first job sleeps a second after each step, so it outlasts its 3-minute limit and Slurm kills it
    mid-run (SIGTERM, then SIGKILL; training installs no SIGTERM handler and refuses to run with one).
    The second job resumes from the last checkpoint, every 25 steps, with no sleep. Check that

@@ -3,10 +3,11 @@
 # (recordleak.eval.run). Submitted by slurm/topup.sh once TRAIN_DONE exists, or by hand:
 #     mkdir -p logs && sbatch --job-name=rl-eval-R0 slurm/eval.sbatch R0
 # Reads configs/runs/<run>.toml, the same file training used. Writes EVAL_DONE last.
+# Partition, time, CPUs, memory and GPU class come from that config's [slurm] section, through the chain
+# driver; for a hand submission: $(slurm/topup.sh --sbatch-args eval R0).
 #SBATCH --job-name=rl-eval
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:a100:1
-#SBATCH --constraint=a100@80g
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
@@ -24,7 +25,6 @@ RUN=${1:?usage: sbatch slurm/eval.sbatch <run_id>}
 CONFIG="$RL_REPO/configs/runs/$RUN.toml"
 [[ -f "$CONFIG" ]] || die "no run config at $CONFIG"
 export RL_SCRATCH RL_DURABLE
-export RL_SLURM_CONSTRAINT=a100@80g
 
 cd "$RL_REPO"
 "$PY" -m recordleak.eval.run --run-config "$CONFIG"

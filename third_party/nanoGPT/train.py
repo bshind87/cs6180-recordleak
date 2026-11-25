@@ -40,8 +40,9 @@ from model import GPTConfig, GPT
 from recordleak.train.runconfig import (build_loader, load_run, require_hard_kill_semantics, test_kill_point,
                                         test_step_delay)
 from recordleak.train.schedule import wsd_lr
-from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, eval_ckpt_path, file_sha256, load_resume, merge_job_rows,
-                                    save_fp16, save_resume, set_rng_state, state_sha256, write_job_row, write_marker)
+from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, check_gpu_class, eval_ckpt_path, file_sha256, load_resume,
+                                    merge_job_rows, save_fp16, save_resume, set_rng_state, state_sha256, write_job_row,
+                                    write_marker)
 from recordleak.train.steplog import OccurrenceLog, LossLog
 
 # -----------------------------------------------------------------------------
@@ -133,6 +134,10 @@ device_type = 'cuda' if 'cuda' in device else 'cpu' # for later use in torch.aut
 # note: float16 data type will automatically use a GradScaler
 ptdtype = {'float32': torch.float32, 'bfloat16': torch.bfloat16, 'float16': torch.float16}[dtype]
 ctx = nullcontext() if device_type == 'cpu' else torch.amp.autocast(device_type=device_type, dtype=ptdtype)
+if device_type == 'cuda':
+    # recordleak: the GPU class the run config asks for, however the job was submitted (D-036)
+    _props = torch.cuda.get_device_properties(0)
+    check_gpu_class(spec, _props.name, _props.total_memory // 2**20)
 
 # recordleak: every window once, in the seed's order; the batch for a step depends only on the step
 loader = build_loader(spec)

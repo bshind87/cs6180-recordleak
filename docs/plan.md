@@ -6,6 +6,10 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-24.** D-044: Slurm resources come from each run's `[slurm]` config section, and training checks its GPU class at start.
+  - **The queue,** as the user reported it: about 190 jobs pending on `gpu`, every A100 node occupied. R0 sat at positions 140 to 149; its reason was `Priority` with 8 hours and 80 GB only, and `None` at 1 hour, unpinned.
+  - **The R0 configs:** R0 is 1 hour, any A100, one segment. R0r and R0k follow R0's class through `match_gpu_of`.
+  - **Tests:** 178 pass locally. Four deliberate breakages of the new code each failed their tests.
 - **2026-11-24.** First cluster results (Explorer, reported by the user):
   - **Environment** rebuilt with `tokenizers`.
   - **Test suite:** 167 passed in 208 s (211 s wall clock), against 29.5 s on the laptop. The slowest test, `test_two_uninterrupted_runs_are_bit_identical`, took 5.05 s; shared storage is the likely cause, not measured.

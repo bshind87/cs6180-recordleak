@@ -124,6 +124,37 @@ def _gpu() -> dict:
     return {"gpu_name": p.name, "gpu_uuid": f"GPU-{uuid}" if uuid else None, "gpu_memory_mib": p.total_memory // 2**20}
 
 
+CLASS_MIN_MIB = 70 * 1024  # at least this much GPU memory: the 80 GB A100 class (D-036)
+
+
+def check_gpu_class(spec, gpu_name: str, gpu_mib: int) -> None:
+    """Refuse to train on a GPU other than the one the run config asks for, however the job was submitted.
+
+    `match_gpu_of = "R0"`: the same device string as the first training job R0 recorded. Otherwise
+    `constraint = "a100@80g"`: an 80 GB card."""
+    ref = getattr(spec, "slurm_match_gpu_of", "")
+    if ref:
+        names = sorted({r["gpu_name"] for p in sorted((spec.run_dir.parent / ref / "jobs").glob("*.parquet"))
+                        for r in pq.read_table(p, columns=["job_kind", "gpu_name"]).to_pylist()
+                        if r["job_kind"] == "train" and r["gpu_name"]})
+        if not names:
+            raise RuntimeError(f"match_gpu_of = {ref!r}, but {ref} has not recorded a GPU yet")
+        if gpu_name not in names:
+            raise RuntimeError(f"this job got {gpu_name!r}, but {ref} ran on {names}: the comparison needs one class")
+    elif getattr(spec, "slurm_constraint", "") == "a100@80g" and gpu_mib < CLASS_MIN_MIB:
+        raise RuntimeError(f"the run config asks for a100@80g, but this job got {gpu_name!r} with {gpu_mib} MiB")
+
+
+def requested_class(spec) -> str | None:
+    """What the run config asked for, recorded in jobs.slurm_constraint (the device itself is in gpu_name)."""
+    if getattr(spec, "slurm_match_gpu_of", ""):
+        return f"match:{spec.slurm_match_gpu_of}"
+    parts = [c for c in (getattr(spec, "slurm_constraint", ""),) if c]
+    if getattr(spec, "slurm_exclude", ""):
+        parts.append(f"exclude:{spec.slurm_exclude}")
+    return ";".join(parts) or "any"
+
+
 def write_job_row(run_dir: Path, spec, start_step: int, last_checkpoint_step: int, tokens_per_sec: float | None,
                   start_time: dt.datetime | None = None, job_kind: str = "train") -> dict:
     """This job's row of jobs.parquet (design.md §6), rewritten at start and with each resume checkpoint,
@@ -131,7 +162,7 @@ def write_job_row(run_dir: Path, spec, start_step: int, last_checkpoint_step: in
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     job_id = os.environ.get("SLURM_JOB_ID", f"local-{os.getpid()}")
     row = {"run_id": spec.run_id, "slurm_job_id": job_id, "job_kind": job_kind, "node": socket.gethostname(),
-           **_gpu(), "slurm_constraint": os.environ.get("RL_SLURM_CONSTRAINT"),
+           **_gpu(), "slurm_constraint": requested_class(spec),
            # Each job's own builds: a run is a chain of jobs, and an environment rebuilt mid-chain shows here.
            "torch_version": torch.__version__, "cuda_runtime": torch.version.cuda, "numpy_version": np.__version__,
            "start_time": start_time or now, "last_update_time": now, "start_step": start_step,

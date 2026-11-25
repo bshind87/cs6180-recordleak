@@ -47,3 +47,14 @@ eval_steps = [21, 42, 84, 168, 336]
 [eval]
 canaries = "$RL_DURABLE/canaries/slice-v1"
 tokenizer = "$RL_SCRATCH/prepared/slice-v1/tokenizer/tokenizer.json"
+
+[slurm]
+# The determinism check compares this run with R0 bit for bit, so it must run on R0's GPU class (D-037).
+# The chain driver waits until R0 has recorded its GPU; training refuses any other class.
+partition = "gpu"
+time = "01:00:00"
+eval_time = "01:00:00"
+cpus_per_task = 4
+mem = "16G"
+match_gpu_of = "R0"
+chain_depth = 2

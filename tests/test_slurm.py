@@ -22,12 +22,29 @@ def test_strict_mode(path):
     assert re.search(r"^set -euo pipefail$", path.read_text(), re.M)
 
 
+# Their class comes from the run config, through the chain driver; training checks it at start.
+CONFIG_DRIVEN = {"train.sbatch", "eval.sbatch"}
+
+
 @pytest.mark.parametrize("path", GPU_SCRIPTS, ids=lambda p: p.name)
-def test_gpu_jobs_request_one_a100_on_the_80gb_class(path):
-    """D-036: one class only, never mixed; the gres string alone does not tell the classes apart."""
+def test_gpu_jobs_request_one_a100_and_a_stated_class(path):
+    """D-036: the gres string alone does not tell the classes apart. Probes and benchmarks pin the 80 GB
+    class in the script; train and eval take their class from the run config and must not hard-code one."""
     text = path.read_text()
     assert re.search(r"^#SBATCH --gres=gpu:a100:1$", text, re.M)
-    assert re.search(r"^#SBATCH --constraint=a100@80g$", text, re.M)
+    pinned = re.search(r"^#SBATCH --constraint=a100@80g$", text, re.M)
+    assert (not pinned) if path.name in CONFIG_DRIVEN else pinned
+
+
+RUN_CONFIGS = sorted((SLURM.parent / "configs" / "runs").glob("*.toml"))
+
+
+@pytest.mark.parametrize("path", RUN_CONFIGS, ids=lambda p: p.name)
+def test_every_run_config_states_its_slurm_request(path):
+    """No run falls back to the core defaults by accident: time and GPU class are written down."""
+    import tomllib
+    cfg = tomllib.loads(path.read_text()).get("slurm", {})
+    assert "time" in cfg and ("constraint" in cfg or "match_gpu_of" in cfg), path.name
 
 
 @pytest.mark.parametrize("path", GPU_SCRIPTS, ids=lambda p: p.name)
