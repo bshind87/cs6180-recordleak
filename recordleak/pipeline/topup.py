@@ -312,6 +312,14 @@ def plan(run_ids: Sequence[str], paths: Paths, slurm: Slurm, max_submitted: int 
     for r in gpu_runs:
         if depth[r] == 0:
             actions.append(Action("note", r, "train", reason="no free gpu slot"))
+    # A run that gets no new action but has jobs queued says so: "nothing to do" while its own jobs sit in
+    # the queue reads as "nothing will happen" (2026-11-25, R0k).
+    acted = {a.run_id for a in actions}
+    for run_id in run_ids:
+        if run_id not in acted and queued_ids(run_id):
+            jobs = sorted((j for js in by_run[run_id].values() for j in js), key=lambda j: j.job_id)
+            listed = ", ".join(f"{j.job_id} {parse_name(j.name)[0]} {j.state}" for j in jobs)
+            actions.append(Action("note", run_id, paths.stage(run_id), reason=f"already queued: {listed}"))
     return actions
 
 

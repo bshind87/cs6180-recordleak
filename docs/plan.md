@@ -6,6 +6,14 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** Canary generation cost, measured locally (1/32 sample of the core layout, real blocklists).
+  - **Where the time goes:** about 38 ms per accepted name or city; the near-miss edit distance against the places list is about 70% of it. Digit strings (0.18 µs per draw), base-text lookups and validation are under 0.1 s in all. Canaries and fillers cost the same per record, so fillers (87% of records) are 87% of the time.
+  - **Draws:** 3.2 word draws per accepted word; most rejections are cheap (names `contains`, 42% of draws). Even with none, two edit-distance checks per word remain, so fewer rejections could gain at most about 2.2×.
+  - **Projection:** core-v2 about 120,000 words, about 76 min on the laptop; core-v3 about the same (more canaries, fewer fillers, shared pool values). The 16-hour figure overcounted. core-v2's real total on Explorer will calibrate it.
+  - **Fixed, exactly:** each length window of the filter's lists is built once instead of on every call. The 1/32 sample went from 87 s to 62 s (1.4×), and the output is byte-identical. A golden test now pins the generator's output.
+  - **Not done:** parallel edit distance. rapidfuzz `cdist` parallelizes across queries and we have one query per call; `extractOne` holds the GIL, so threads gave nothing (measured); batching candidates ahead would change the RNG stream and so the output. Nothing reads the CPU count, so nothing can oversubscribe.
+  - **Fillers keep the full filter:** they are in the training corpus and the released data, and a different value distribution in filler slots would change the background in the families compared.
+
 - **2026-11-25.** Determinism check, continued (user's report).
   - **R0b against R0r passed** (`det_check repeat`): loss identical at all 336 steps, 3,644 occurrence rows, state SHA-256, final weights and all five checkpoints identical; environment matches on all ten keys, both chains consistent. **The two ran on different physical H200s of d4053** (different UUIDs).
   - **R0k paced (12136291, old code):** TIMEOUT at 3:23 with no iteration line in its log. Not yet explained. It ran before training jobs were unbuffered, so a SIGKILL would also have discarded its buffered stdout; the disk (resume checkpoint, job row) tells a hang before step 1 from a run killed mid-way. The user cancelled the dependent resume job 12136292.

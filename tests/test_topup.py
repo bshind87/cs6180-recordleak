@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from recordleak.pipeline.topup import SCRIPTS, Job, Paths, Slurm, execute, plan
+from recordleak.pipeline.topup import SCRIPTS, Job, Paths, Slurm, describe, execute, plan
 
 RUNS = ["R1", "R2", "R3", "R4"]
 
@@ -81,7 +81,11 @@ def test_a_second_call_submits_nothing(paths):
     s = FakeSlurm()
     run_once(paths, s)
     before = len(s.submitted)
-    assert run_once(paths, s) == [] and len(s.submitted) == before
+    lines = run_once(paths, s)
+    assert len(s.submitted) == before and not any("submitted" in line for line in lines)
+    # ... and says why, instead of an empty plan that prints "nothing to do"
+    assert sorted(line.split(":")[0] for line in lines) == sorted(RUNS)
+    assert all("already queued" in line for line in lines)
 
 
 def test_finished_training_cancels_surplus_and_chains_eval_on_the_running_segment(paths):
@@ -263,3 +267,14 @@ def test_a_driver_killed_partway_then_rerun_submits_each_job_once(paths, killed_
         ids = [j.job_id for j in s.jobs if j.name == f"rl-train-{r}"]
         afters = [a for n, a in s.submitted if n == f"rl-train-{r}"]
         assert afters[0] == () and afters[1] == (ids[0],)
+
+
+def test_a_run_whose_jobs_are_already_queued_says_so(paths):
+    """2026-11-25: a second call printed "nothing to do" while R0k's two jobs sat in the queue."""
+    slurm = FakeSlurm()
+    first = execute(plan(["R1"], paths, slurm), paths, slurm)
+    assert sum("submitted train" in line for line in first) >= 1
+    again = describe(plan(["R1"], paths, slurm))
+    assert len(again) == 1 and "already queued" in again[0]
+    for jid in (j.job_id for j in slurm.jobs):
+        assert str(jid) in again[0]

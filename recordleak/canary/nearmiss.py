@@ -69,6 +69,9 @@ class NearMissFilter:
         self._by_len: dict[int, list[str]] = defaultdict(list)
         for e in self.entries:
             self._by_len[len(e)].append(e)
+        # Entries per length window, built once per window: rebuilding the window's list on every call was
+        # about 40% of each check against the full lists (measured 2026-11-25). Same entries, same order.
+        self._windows: dict[tuple[int, int], list[str]] = {}
         if _rf_lev is None and len(self.entries) > _FALLBACK_LIMIT:
             raise RuntimeError(f"{len(self.entries)} list entries need rapidfuzz; install it into the project env")
 
@@ -92,7 +95,9 @@ class NearMissFilter:
         # Lengths that could be within the threshold: |a-b| <= 0.3 * max(a, b).
         lo = int(len(c) * (1 - MAX_NORMALIZED_DISTANCE)) - 1
         hi = int(len(c) / (1 - MAX_NORMALIZED_DISTANCE)) + 1
-        pool = [e for n in range(max(lo, 1), hi + 1) for e in self._by_len.get(n, ())]
+        pool = self._windows.get((lo, hi))
+        if pool is None:
+            pool = self._windows[(lo, hi)] = [e for n in range(max(lo, 1), hi + 1) for e in self._by_len.get(n, ())]
         if not pool:
             return None
         if _rf_process is not None:
