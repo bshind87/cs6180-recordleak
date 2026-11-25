@@ -283,3 +283,66 @@ def test_a_kill_paced_run_reads_the_end_time_from_the_environment(corpus, tmp_pa
     env = {"SLURM_JOB_ID": "4242", "SLURM_JOB_END_TIME": str(int(_time.time()) + 8), "PATH": "/usr/bin:/bin"}
     assert train(config, kill="8:after_step", extra_env=env) == -signal.SIGKILL
     assert "(SLURM_JOB_END_TIME)" in train.last.stdout
+
+
+def test_a_resume_checkpoint_loads_for_a_gpu_run_with_cpu_rng_states(tmp_path):
+    """R0k, 2026-11-25: on an H200 the first resume crashed in set_rng_state, because the checkpoint was
+    loaded onto the training device and the RNG states came back as CUDA tensors. Runs without a GPU: loading
+    for device "cuda" must neither need CUDA nor move anything."""
+    from recordleak.train.state import load_resume, rng_state, save_resume, set_rng_state
+    model = torch.nn.Linear(3, 2)
+    opt = torch.optim.AdamW(model.parameters())
+    model(torch.ones(1, 3)).sum().backward()
+    opt.step()
+    save_resume(tmp_path, model, opt, torch.cuda.amp.GradScaler(enabled=False), next_step=7, extra={})
+    ckpt = load_resume(tmp_path, "cuda")
+    rng = ckpt["rng"]
+    for t in [rng["torch"], *rng.get("cuda", [])]:
+        assert t.device.type == "cpu" and t.dtype == torch.uint8
+    before = rng_state()
+    set_rng_state(rng)  # the call that crashed
+    set_rng_state(before)
+
+
+GPU_REQUIRED = os.environ.get("RL_REQUIRE_GPU_TESTS") == "1"
+
+
+@pytest.fixture(scope="module")
+def gpu():
+    """GPU variants run in slurm/tests_gpu.sbatch, which sets RL_REQUIRE_GPU_TESTS=1: there a missing GPU is a
+    failure, not a skip, so the GPU job can never pass by testing nothing."""
+    if not torch.cuda.is_available():
+        if GPU_REQUIRED:
+            pytest.fail("RL_REQUIRE_GPU_TESTS=1 but no CUDA device is visible")
+        pytest.skip("no CUDA device; runs in slurm/tests_gpu.sbatch")
+
+
+def write_gpu_config(path: Path, corpus: Path, run_dir: Path) -> Path:
+    text = write_config(path, corpus, run_dir).read_text()
+    text = text.replace('device = "cpu"', 'device = "cuda"').replace('precision = "fp32"', 'precision = "bf16"')
+    # The test's tiny model is not an H200 run; accept whatever card the GPU test job was given.
+    path.write_text(text + '\n[slurm]\ngpu_types = []\n')
+    return path
+
+
+GPU_ENV = {"CUBLAS_WORKSPACE_CONFIG": ":4096:8"}  # as train.sbatch sets it, for deterministic cuBLAS
+
+
+@pytest.fixture(scope="module")
+def gpu_baseline(gpu, corpus, tmp_path_factory):
+    d = tmp_path_factory.mktemp("gpu_baseline")
+    assert train(write_gpu_config(d / "run.toml", corpus, d / "run"), extra_env=GPU_ENV) == 0
+    return results(d / "run")
+
+
+def test_gpu_two_uninterrupted_runs_are_bit_identical(gpu_baseline, corpus, tmp_path):
+    assert train(write_gpu_config(tmp_path / "run.toml", corpus, tmp_path / "run"), extra_env=GPU_ENV) == 0
+    assert_identical(gpu_baseline, results(tmp_path / "run"))
+
+
+@pytest.mark.parametrize("kill", ["8:after_step", "6:after_resume_checkpoint"])
+def test_gpu_killed_and_resumed_run_is_bit_identical(gpu_baseline, corpus, tmp_path, kill):
+    config = write_gpu_config(tmp_path / "run.toml", corpus, tmp_path / "run")
+    assert train(config, kill=kill, extra_env=GPU_ENV) == -signal.SIGKILL
+    assert train(config, extra_env=GPU_ENV) == 0
+    assert_identical(gpu_baseline, results(tmp_path / "run"))

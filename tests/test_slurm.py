@@ -65,3 +65,10 @@ def test_require_single_gpu():
         return subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode
     assert run("0") == 0 and run("3") == 0
     assert run("0,1") != 0 and run("") != 0 and run(None) != 0
+
+
+def test_every_job_runs_python_unbuffered():
+    """A SIGKILLed job keeps its last log lines only if Python's output is unbuffered (2026-11-25: R0k, BM)."""
+    assert re.search(r"^export PYTHONUNBUFFERED=1$", (SLURM / "common.sh").read_text(), re.M)
+    for path in SCRIPTS:
+        assert 'source "$SLURM_SUBMIT_DIR/slurm/common.sh"' in path.read_text(), path.name

@@ -85,6 +85,8 @@ def main(argv: list[str] | None = None) -> None:
     digit_ids = list(range(100, 110))  # any ten tokens: the model is untrained
     rows, agree = [], {"compared": 0, "same_rank": 0, "max_rank_ratio": None}
     sync = torch.cuda.synchronize if args.device.startswith("cuda") else (lambda: None)
+    print(f"BM: models built, {args.n_canaries} canaries, {args.dtype}", flush=True)
+    start = time.time()
     for i in range(args.n_canaries):
         prompt = [rng.randrange(16384) for _ in range(args.prompt_len)]
         secret = f"{rng.randrange(10**6):06d}"
@@ -94,6 +96,10 @@ def main(argv: list[str] | None = None) -> None:
         sync()
         rows.append({"seconds": time.time() - t0, "expansions": r.expansions, "rank": r.rank,
                      "rank_is_lower_bound": r.rank_is_lower_bound})
+        # One line per canary, flushed: if a block of 64 takes longer than the job has, the log still shows
+        # how far it got and what each canary cost.
+        print(f"BM canary {i + 1}/{args.n_canaries}: {rows[-1]['seconds']:.2f} s, {r.expansions} expansions, "
+              f"rank {r.rank}{'+' if r.rank_is_lower_bound else ''}; {time.time() - start:.0f} s elapsed", flush=True)
         if fp32 is not None and i < args.compare_fp32:
             r32 = exact_exposure(fp32, prompt, secret, digit_ids, chunk=args.chunk)
             agree["compared"] += 1

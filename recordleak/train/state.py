@@ -68,8 +68,14 @@ def save_resume(run_dir: Path, model, optimizer, scaler, next_step: int, extra: 
 
 
 def load_resume(run_dir: Path, device: str) -> dict | None:
+    """Loaded onto the CPU whatever the training device. Each part is then placed by its own owner, exactly as
+    in an uninterrupted run: the model by model.to(device), the optimizer's state by its load_state_dict
+    policy, and the RNG states stay CPU byte tensors, which torch.set_rng_state requires. Loading onto the
+    training device broke the first resume on a GPU (R0k, 2026-11-25: "RNG state must be a
+    torch.ByteTensor"); the CPU tests never saw it, since there the device is the CPU. `device` is kept so
+    callers say where they train; it does not decide where the checkpoint is loaded."""
     path = run_dir / RESUME
-    return torch.load(path, map_location=device, weights_only=False) if path.exists() else None
+    return torch.load(path, map_location="cpu", weights_only=False) if path.exists() else None
 
 
 def save_fp16(path: Path, model) -> None:

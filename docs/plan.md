@@ -6,6 +6,15 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** The first resume on a GPU failed, and BM finished (user's reports).
+  - **R0k resumed from step 175 and crashed** in `set_rng_state` ("RNG state must be a torch.ByteTensor"), both jobs, on d4055. The checkpoint was loaded onto the training device, so the RNG states came back as CUDA tensors. Every CPU test passed, because there the device is the CPU. This would have made every interrupted core run unrecoverable.
+    - **Fixed:** the resume checkpoint loads onto the CPU, and each part is placed by its owner, as in an uninterrupted run.
+    - **New tests:** a CPU test that loads for `cuda` (fails on the old code without any GPU), and GPU variants of the kill-and-resume tests in `slurm/tests_gpu.sbatch`, where a missing GPU fails instead of skipping.
+    - The kill at step 175 is intact, so R0k resumes from it.
+  - **PYTHONUNBUFFERED=1 in every job** (`common.sh`, with a test): BM's log was empty for the same reason as R0k's.
+  - **BM (bf16, untrained core model):** 2,112 of 5,952 canaries in 25 minutes before the limit; 0.698 s per canary (median 0.697, p95 0.699, max 1.85); 111,109 of 111,110 nodes expanded; no lower bounds; peak 6,558 MiB; bf16 against fp32: 0 of 16 same rank, largest rank ratio 1.0149. Projected 4,155 s per checkpoint per run, 99,724 s for 4 checkpoints × 6 runs. BM now prints a line per canary.
+  - **Written, not yet run:** `slurm/bm_trained.sbatch`, the exact search on R0b's final weights for its most-repeated exposed canaries and as many unexposed ones, in bf16 and fp32.
+
 - **2026-11-25.** Canary generation cost, measured locally (1/32 sample of the core layout, real blocklists).
   - **Where the time goes:** about 38 ms per accepted name or city; the near-miss edit distance against the places list is about 70% of it. Digit strings (0.18 µs per draw), base-text lookups and validation are under 0.1 s in all. Canaries and fillers cost the same per record, so fillers (87% of records) are 87% of the time.
   - **Draws:** 3.2 word draws per accepted word; most rejections are cheap (names `contains`, 42% of draws). Even with none, two edit-distance checks per word remain, so fewer rejections could gain at most about 2.2×.

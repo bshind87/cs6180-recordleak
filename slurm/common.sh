@@ -23,6 +23,9 @@ case "$RL_ENV/" in "$RL_DURABLE"/*) die "RL_ENV must be outside RL_DURABLE" ;; e
 export PYTHONNOUSERSITE=1 PIP_USER=0
 export PIP_CACHE_DIR="$RL_SCRATCH/cache/pip" CONDA_PKGS_DIRS="$RL_SCRATCH/cache/conda-pkgs"
 mkdir -p "$RL_SCRATCH" "$PIP_CACHE_DIR" "$CONDA_PKGS_DIRS"
+# Unbuffered Python output in every job. A job killed at its time limit (SIGKILL) otherwise loses whatever
+# its stdout buffer held, which on 2026-11-25 was all the evidence of how far R0k (12136291) and BM got.
+export PYTHONUNBUFFERED=1
 # CUDA numbers devices fastest-first by default; PCI order is what nvidia-smi and Slurm's gres indices use.
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
 

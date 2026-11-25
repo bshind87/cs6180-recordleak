@@ -29,9 +29,7 @@ CONFIG="$RL_REPO/configs/runs/$RUN.toml"
 [[ -f "$CONFIG" ]] || die "no run config at $CONFIG"
 # Run configs name their paths through these, so the Python side must see them.
 export RL_SCRATCH RL_DURABLE
-# Unbuffered output: a job killed at its time limit (SIGKILL) otherwise loses its last log lines, including
-# R0k's pacing line, which is what shows the kill test ran as designed.
-export PYTHONUNBUFFERED=1
+# Output is unbuffered (common.sh), so a job killed at its limit keeps its last log lines.
 # Deterministic cuBLAS (D-037). Read when the first cuBLAS handle is created; harmless otherwise.
 export CUBLAS_WORKSPACE_CONFIG=:4096:8
 
