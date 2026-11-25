@@ -35,12 +35,12 @@ gradient_accumulation_steps = 1
 device = "cuda"
 precision = "bf16"
 compile = false
-# D-037: stays true only if the measured throughput cost lets both pairs finish more than a day before
-# 12-05; decided from TPd and TPn before the core runs start.
+# D-037, decided (D-050): deterministic mode costs about 11% on H200 (TPd 394 ms/step against TPn 355),
+# and every run finishes far more than a day before 12-05.
 deterministic = true
 
 [checkpoints]
-resume_every_minutes = 30
+resume_every_minutes = 10  # a single job (D-050); the resume path is insurance
 eval_steps = []
 eval_schedule = "core"
 # Not decided: set with the exposure benchmark (plan.md). Training refuses to start while it is 0.
@@ -53,11 +53,11 @@ tokenizer = "$RL_SCRATCH/prepared/core-v1/tokenizer/tokenizer.json"
 [slurm]
 # match_gpu_of stays available for a pair run on A100, whose two classes the type alone does not fix.
 partition = "gpu"
-time = "08:00:00"
+time = "02:00:00"  # one job: about 4,282 steps x 394 ms, roughly 28 minutes by arithmetic (D-050)
 eval_time = "04:00:00"
 cpus_per_task = 4
 mem = "64G"
 gres = "gpu:h200:1"
 gpu_types = ["h200"]
 constraint = ""
-chain_depth = 4
+chain_depth = 1

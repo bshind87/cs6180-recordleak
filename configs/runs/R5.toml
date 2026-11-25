@@ -1,0 +1,63 @@
+# R5: core run, seed 3, corpus A (D-020, D-050); paired with R6, same seed and data order (D-019).
+# Pinned by type: every H200 is one SKU (d4052-d4055), so both runs of the pair get one class without
+# match_gpu_of, and neither waits for the other to start (D-045, D-046).
+# Batch 256 windows in one pass, learning rate 1e-3 to 1e-4 on warmup-stable-decay with linear decay
+# (D-025, D-042, D-048). Corpus id core-v1 is the build of canary set core-v2 (the frequency arm cut, D-047).
+
+[run]
+run_id = "R5"
+run_dir = "$RL_SCRATCH/runs/R5"
+seed = 3
+data_order_seed = 3
+
+[data]
+tokens = "$RL_SCRATCH/corpora/core-v1/core-v1-A/tokens_train.bin"
+window_len = 1025
+pad_id = 1
+placements = "$RL_SCRATCH/corpora/core-v1/core-v1-A/placements.parquet"
+spans = "$RL_SCRATCH/corpora/core-v1/core-v1-A/spans.json"
+
+[model]
+n_layer = 12
+n_head = 8
+n_embd = 512
+vocab_size = 16384
+
+[optim]
+learning_rate = 1e-3
+min_lr = 1e-4
+warmup_frac = 0.02
+decay_start_frac = 0.8
+batch_size = 256
+gradient_accumulation_steps = 1
+
+[system]
+device = "cuda"
+precision = "bf16"
+compile = false
+# D-037, decided (D-050): deterministic mode costs about 11% on H200 (TPd 394 ms/step against TPn 355),
+# and every run finishes far more than a day before 12-05.
+deterministic = true
+
+[checkpoints]
+resume_every_minutes = 10  # a single job (D-050); the resume path is insurance
+eval_steps = []
+eval_schedule = "core"
+# Not decided: set with the exposure benchmark (plan.md). Training refuses to start while it is 0.
+eval_log_points = 0
+
+[eval]
+canaries = "$RL_DURABLE/canaries/core-v2"
+tokenizer = "$RL_SCRATCH/prepared/core-v1/tokenizer/tokenizer.json"
+
+[slurm]
+# match_gpu_of stays available for a pair run on A100, whose two classes the type alone does not fix.
+partition = "gpu"
+time = "02:00:00"  # one job: about 4,282 steps x 394 ms, roughly 28 minutes by arithmetic (D-050)
+eval_time = "04:00:00"
+cpus_per_task = 4
+mem = "64G"
+gres = "gpu:h200:1"
+gpu_types = ["h200"]
+constraint = ""
+chain_depth = 1

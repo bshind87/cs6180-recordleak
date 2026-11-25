@@ -6,6 +6,12 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** D-050: deterministic mode stays on, each core run is one job, the third seed is restored.
+  - **Measured** (user, H200): TPd 394 ms/step, TPn 355; 256 windows in one pass, no OOM. The extraction benchmark: 11.26 s per checkpoint, 39.60 s for the grid, peak 3.4 GiB.
+  - **Core prepare finished:** 1,124,098,338 training tokens, background 2.0025%; validation 11.2M tokens at 2.01%. 6-digit coverage 0.5977 (1.31 bits); 10-digit 2.36e-05. The job (12128099) hit its 8-hour limit in the canary step and was resubmitted as 12135557 with a 24-hour limit, now the core preset's default.
+  - **Configs:** R1 to R4 at `chain_depth = 1`, 2 hours, resume every 10 minutes; R5 and R6 added.
+  - **Not attributed:** the loss spike at iteration 12 in both segments; they had no warmup steps.
+
 - **2026-11-25.** D-049: if 256 windows do not fit in one pass, chunked loss before 128 × 2. P1 written, not yet run:
   - `configs/pilot.toml` and `configs/runs/P1.toml`;
   - a `pilot` preset in `corpus.sbatch` that reuses the core's prepared base and refuses until it exists;
@@ -189,18 +195,19 @@ Each is decided explicitly and logged in decisions.md, never left as a silent de
 
 | When | Question | Evidence | Default if the evidence is clear |
 |---|---|---|---|
-| Decided 2026-11-25 | 3 × {A, B} or 2 × {A, B}? | The tripwire (D-040) | 2 × {A, B} (D-047). The third seed comes back only if measured throughput leaves room by 2026-12-05. |
+| Decided 2026-11-25 | 3 × {A, B} or 2 × {A, B}? | The tripwire (D-040), then TPd at 394 ms/step (about 28 minutes per run by arithmetic) | 2 × {A, B} (D-047), then **3 × {A, B} restored** (D-050): R5 and R6, same corpora. |
+| Now, while the core corpus job (12135557) is in its canary step | Restore the frequency arm? | It was cut for compute (D-047), which no longer binds. Restoring it needs a new canary set id and a new build; the prepared base is reused | Pending the user. |
 | Before P1 | The pilot's size and levels | Proposed, awaiting the user: the core's prepared base truncated to its first 200M training tokens (about 195k windows, 762 steps); core arm at 128, 256 and 512 repetitions, one block per field order at `mid` (12 pairs, 96 canaries, `configs/pilot.toml`); record fraction 0.094 by arithmetic | At 200M tokens a 512-level segment spans about 1.5 steps, so two copies of one canary rarely share a batch; at 100M they often would, which is a different dose. |
 | After P1 | Is the repetition ladder high enough? | Whether anything becomes extractable at 256 or 512, and the loss curve | **If the curve is flat at every level,** the named levers, in order: the insurance levels 256 and 512 already in the ladder; then halving the batch to 128 windows, which doubles the steps and each occurrence's share of its gradient (D-048, L-26). Decided from P1, not improvised later. **If the loss curve misbehaves,** look at the learning rate first (1e-3 is on the high side for 46M parameters, D-048), before the data pipeline. |
 | Thu 2026-11-19 | **Tripwire:** has R0 produced its one number? (D-040) | R0's number came on 2026-11-24 | **Fired.** Both cuts applied (D-047). |
 | When R0 writes its first evaluation checkpoint | How long does copy-off through `xfer` take? (D-041) | A timed copy of one real evaluation checkpoint through `xfer`, extrapolated to the full set | If the full set takes many hours, copy-off starts before compute ends, run by run, from the per-run copies already in `RL_DURABLE`. The measured figure goes in the progress log. |
-| Before the core canary set is generated | Are 6-digit secrets still adequate after the base-text filter? (D-043) | 6-digit coverage of the full training split plus background, from the base-text index, reported with the core generation | Undecided until measured. On shard 013 (190M GPT-2 tokens) it is 6.53%, about 0.10 bits per secret. The full split is about five times larger. |
+| Decided 2026-11-25 | Are 6-digit secrets still adequate after the base-text filter? (D-043) | Coverage of the full training split plus background, from the core base-text index: **0.5977**, so 1.31 bits per secret (18.6 bits effective). The background alone covers 0.455 (measured locally at core volume). The shard-013 estimate was 0.0653. 10-digit coverage 2.36e-05 | **Yes, they hold.** About 402k values pass the filter against about 80k needed (secrets, amounts and fillers share one pool). Effective entropy uses the measured figure (L-19). |
 | With the exposure benchmark | How many log-spaced evaluation checkpoints before 1/8 of training? | Measured evaluation cost per checkpoint, which exposure dominates, so it is decided together with the benchmark result | Must satisfy: a checkpoint at each phase-window boundary (D-025); the every-1/32 tail for the decline analysis; early spacing dense enough to resolve first appearance at the highest repetition levels; and a total bounded by measured evaluation cost, which is the binding constraint. |
 | Decided 2026-11-25 | Which GPU type do the core runs use? | H200 `env_check` and `attn_probe`, both clean; 4-minute wait against a day for an A100 | H200 (D-046). |
 | Before the core canary set | How long does evaluation take per run? | `slurm/eval_bench.sbatch`: one checkpoint's probes and the full grid, at core size on the core GPU type | Measured, never scaled up from R0 (4.9M parameters on a V100). |
 | Mon 2026-11-30 | Is pruned exposure working? (D-040) | BM on an untrained core-size model with the full canary count, then exposure on real checkpoints | If not: results rest on extraction, bits stored, role loss and the per-field results; exposure is reported at the final checkpoint only, or not at all, as a limitation. |
 | Once the SSA list is in place | Do the final accepted counts change D-032? | `scripts/accepted_space.py` with complete lists | D-032 stands unless the counts reverse it; the counts are reported either way. Never loosen the filter (D-024). |
-| R0 week | Keep deterministic mode on for the core runs? (D-037) | Two short core-size segments on `gpu-short`, one with deterministic mode on and one with it off, on each A100 class a pair may use (D-045), if the 40 GB class is not too contended to be cheap. R0's slice model is about 5M parameters against 46M in the core, so its cost need not carry over. | Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-12-05 (D-039). Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. The measured cost and both batches' projected finish dates go in the progress log either way. |
+| Decided 2026-11-25: on (D-050), at an 11% cost (TPd 394 against TPn 355 ms/step) | Keep deterministic mode on for the core runs? (D-037) | Two short core-size segments on `gpu-short`, one with deterministic mode on and one with it off, on each A100 class a pair may use (D-045), if the 40 GB class is not too contended to be cheap. R0's slice model is about 5M parameters against 46M in the core, so its cost need not carry over. | Keep it on only if, at that cost, batch 1 and batch 2 each finish training, evaluation and copies more than a day before 2026-12-05 (D-039). Batch 2 has the least slack. If either lands within a day of the deadline, deterministic mode is kept for the R0 check only. The measured cost and both batches' projected finish dates go in the progress log either way. |
 | In R0 | Does `--signal` reach the job? | A test submission with `--signal`, read from the job log; no Research Computing ticket | The resume path works without it; a signal only shortens the work lost. |
 
 ---
@@ -211,7 +218,6 @@ Each item is promoted only when its trigger is met. Items are listed in priority
 
 | Item | Answers | Trigger to promote |
 |---|---|---|
-| R5, R6: the third seed | Narrower intervals across seeds (L-25) | Measured throughput leaves room to train, evaluate and copy them by 2026-12-05 (D-047) |
 | Exact exposure for the 10-digit setting | Entropy arm, exposure version | The benchmark shows room in the evaluation budget. Otherwise the 10-digit setting reports extraction only (D-005). |
 
 ---
@@ -245,7 +251,7 @@ Status values are `not started`, `running`, `done`, `failed` and `dropped`. Ever
 | P1 | Pilot: does anything memorize at 256 or 512 repetitions? | reduced tokens, top repetition levels only | primary | core size | 1 | R0 done | not started |
 | R1, R2 | Core, seed 1 | A, B | primary | core size | 1 | P1 decision; tests 1–10 pass | not started |
 | R3, R4 | Core, seed 2 | A, B | primary | core size | 2 | same | not started |
-| R5, R6 | Core, seed 3 | A, B | primary | core size | 3 | throughput leaves room by 2026-12-05 | deferred (D-047) |
+| R5, R6 | Core, seed 3 | A, B | primary | core size | 3 | none | restored (D-050) |
 | R7 | Dedup | A after dedup | primary | core size | 1 | — | dropped (D-038) |
 | R8 | Tokenizer | A, re-tokenized | secondary | core size | 1 | — | dropped (D-038) |
 

@@ -53,7 +53,7 @@ Every block belongs to exactly one arm (D-013). Block counts are per side:
 
 ### Runs
 
-The core result is 2 seeds × {A, B} = 4 runs, R1 to R4 (D-020, D-047; the third seed is deferred). The A and B runs of a seed share initialization and data order (D-019). Each is the bits-stored reference for the other, at the same evaluation step.
+The core result is 3 seeds × {A, B} = 6 runs, R1 to R6 (D-020, D-047, D-050; the third seed was cut and then restored). The A and B runs of a seed share initialization and data order (D-019). Each is the bits-stored reference for the other, at the same evaluation step.
 
 - **GPU class per pair** (D-045). Both runs of a pair, every segment and the evaluation run on one A100 class; different pairs may use different classes. `runs.gpu_class` records it. If pairs end up on both classes, the analysis reports pair-level results grouped by class. That report is descriptive: three pairs give no power to test a class effect (L-23).
 
@@ -302,7 +302,7 @@ Because FineWeb-Edu is already MinHash-deduplicated, this measures a second pass
   - **Caps.** It respects the `gpu` cap of 8 submitted and 4 running per user, split fairly across active runs. Each run's chain is queued as deep as its share allows; surplus segments that find training complete exit at once.
   - **Cadence.** With four runs at the cap, each run has one queued successor, so the script must run at least once per segment length (up to 8 hours) or that run idles. Idling loses time, never work. With fewer active runs, chains are queued deeper and the script can run less often.
   - **Order.** Training segments, then the evaluation job on `gpu`, then the copy job on `short` (a separate QOS). Evaluation takes a free slot before training does, since a finished run frees its slots.
-  - **Default is to show, not submit.** `slurm/topup.sh R1 R2 R3 R4` prints the plan; `--submit` carries it out. Code: `recordleak/pipeline/topup.py`.
+  - **Default is to show, not submit.** `slurm/topup.sh R1 R2 R3 R4 R5 R6` prints the plan; `--submit` carries it out. Code: `recordleak/pipeline/topup.py`.
 - **Storage** (D-030, D-033). Evaluation checkpoints are about 92 MB each (46M parameters × 2 bytes, arithmetic).
   - **Durable:** `/courses/CS6180.202710/students/shinde.b`, the CS6180 course allocation (1 TB per course, archived rather than purged).
     - `recordleak/` (`RL_DURABLE`) holds exactly the copy-off set.
@@ -462,14 +462,14 @@ These are properties of the design, stated here so they are not first discovered
 - **L-16. Dedup is a second pass.** FineWeb-Edu is already MinHash-deduplicated, so the dedup result measures a second pass, not deduplication of raw scrape (D-016).
 - **L-17. The two tokenizers differ in more than digits.** At a fixed vocabulary size the non-digit vocabularies also differ, so the Unknown 4 comparison changes digit handling mainly, not exclusively (D-015).
 - **L-18. The `late` phase window overlaps learning-rate decay.** Its canaries carry a learning-rate confound that `early` and `middle` do not, so `late` is descriptive only (D-025).
-- **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2). The base-text filter (D-043) adds a further measured term for every field, digit fields included.
+- **L-19. Nominal entropy overstates the candidate space of names and cities.** The near-miss filter rejects a part of the generator's space that is not spread uniformly over it, and accepted values are uniform only over what remains. Analysis uses effective entropy, `space_log2 + log2(filter_accepted_fraction)`, which is estimated from the generator's own draws, not known exactly (§2). The base-text filter (D-043) adds a further measured term for every field, digit fields included. Measured on the core: 59.77% of all 6-digit strings occur in the decoded base stream (FineWeb-Edu training split plus background), so a 6-digit secret's effective space is log2(10^6) − 1.31 ≈ 18.6 bits before any other filter. Most of that coverage comes from our own background: the background alone, at core volume, covers 45.5%. 10-digit coverage is 2.36e-05, a negligible term.
 - **L-20. Pretraining only.** Every model is trained from scratch, so no claim is made about memorization during fine-tuning of a pretrained model. That is a separate regime with its own priors (proposal §4).
 - **L-21. Unknowns 3 and 4 are only partly answered.** The dedup training run (R7) and the tokenizer run (R8) were dropped (D-038). Deduplication is assessed by what the filter removes from sibling records, not by whether a deduplicated corpus memorizes less. Tokenization is not varied.
 - **L-22. Onset resolution is coarse at high repetition.** A canary with *r* repetitions is seen once every 1/*r* of training. At 128, that is more often than any feasible checkpoint schedule, so onset cannot be resolved to a single occurrence. It is reported as an interval: the `seen_reps` at the last checkpoint before the canary becomes extractable, and at the first one where it is. Onset is exact only where checkpoints are denser than occurrences. The analysis never collapses the interval to a midpoint or any other point estimate. Plots and models use both ends.
 - **L-23. Pairs may run on different A100 classes.** A deliberate trade against queue time (D-045), not an oversight. Every pairwise comparison stays within one class, so class differences between pairs land in seed-to-seed variation. With so few pairs a class effect cannot be tested; pair-level results are reported grouped by class, and whether they cluster is stated either way. While every core pair runs on H200 (D-046), this is moot.
 - **L-24. Frequency is not controlled.** The frequency arm was cut (D-047). The field hierarchy is controlled for entropy and position only, and value sharing (D-009) is not studied.
 - **L-26. Batch size sets the level of the dose–response curve.** One occurrence is 1/256 of its step's averaged gradient (D-048). Batch size is the same in every run, so it cannot confound the format comparison, but the absolute position of the curve is partly a function of that choice, and smaller batches would give each occurrence more influence. The direction of the effect on memorization reported in the literature is to be cited from a checked source in the write-up.
-- **L-25. Two seeds.** The core is 2 × {A, B} (D-047), so seed-to-seed variation rests on two pairs and intervals across seeds are wide.
+- **L-25. Three seeds.** The core is 3 × {A, B} (D-050, after D-047 cut it to two), so seed-to-seed variation rests on three pairs and intervals across seeds are still wide.
 
 ---
 

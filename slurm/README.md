@@ -113,10 +113,11 @@ from a prepared base as its second argument.
 
 ## Running the chain (D-034)
 
-`slurm/topup.sh R1 R2 R3 R4` shows what would be submitted; add `--submit` to do it. With `--submit` it
+`slurm/topup.sh R1 R2 R3 R4 R5 R6` shows what would be submitted; add `--submit` to do it. With `--submit` it
 prints each submission as it happens. If it dies partway, run it again: it reads state from the queue and
-the markers, so it submits only what is still missing and never a job twice (tested). Run it on a
-login node at least once per training segment while four runs are active. It reads each run's
+the markers, so it submits only what is still missing and never a job twice (tested). Each core run is one job (D-050). Six training jobs fit
+under the cap of 8 submitted, so one call submits all six; Slurm runs 4 at a time. Run it again as runs
+finish, to submit their evaluations and copies. It reads each run's
 stage from the markers in design.md §5 and never submits past the `gpu` cap.
 
 ## GPU jobs

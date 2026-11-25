@@ -17,7 +17,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=64G
-#SBATCH --time=08:00:00
+#SBATCH --time=24:00:00   # core: prepare plus canaries ran past 8 hours (job 12128099)
 #SBATCH --output=logs/%x-%j.out
 
 set -euo pipefail

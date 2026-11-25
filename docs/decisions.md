@@ -13,6 +13,36 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-050 · 2026-11-25 · Deterministic mode stays on; each core run is one job; the third seed is restored
+
+Settles D-037's open setting and partly undoes D-047 (the third seed only). The frequency arm is not restored by this entry.
+
+**Evidence** (user, Explorer, H200, the core model on the slice, 256 windows in one pass, no OOM):
+
+| Segment | ms/step | nanoGPT "MFU" |
+|---|---|---|
+| TPd (deterministic on) | 394 | 75.0% |
+| TPn (deterministic off) | 355 | 83.2% |
+
+- **The cost of deterministic mode** is 394 / 355 − 1 ≈ 11%.
+- **The MFU column is not H200 utilisation.** nanoGPT's `estimate_mfu` divides by the A100's 312 TFLOPS bf16 peak, a constant in `model.py`. Against the H200's dense bf16 peak by specification (about 989 TFLOPS) the same figures are roughly 24% and 26%. Only the ratio between the two rows is used here.
+- **Core step count, by arithmetic:** 1,124,098,338 training tokens / 1,025 ≈ 1,096,681 windows, about 1,096,192 at a multiple of 512, so about 4,282 steps at 256 windows. At 394 ms that is about 28 minutes of training per run, before evaluation checkpoints and their writes. Measured when R1 runs.
+- **Evaluation** (`eval_bench`): 11.26 s per checkpoint (17,856 probes), 39.60 s for the four-format grid (71,424 probes), peak 3.4 GiB; about 632 s per run at the current schedule. Exposure is not included (BM).
+
+**Decision.**
+- **Deterministic mode stays on** for every core run (`deterministic = true`). D-037's condition is met by a wide margin: every run finishes far more than a day before 2026-12-05.
+- **Each core run is one job:** `chain_depth = 1`, a 2-hour limit, a resume checkpoint every 10 minutes. The resume path and the chaining in the driver stay as insurance; a run that hits its limit resumes like any chained run.
+- **The core is 3 seeds × {A, B} again:** R5 (seed 3, corpus A) and R6 (seed 3, corpus B), same corpora as R1 to R4. No corpus change is needed. Six training jobs fit under the cap of 8 submitted, so the driver submits all six at once; Slurm runs 4 at a time, so one pair waits for a slot.
+- **L-25 is revised** to three seeds.
+
+**Not decided here.**
+- **The frequency arm.** Restoring it changes the canary layout, so it needs a new canary set id and a new corpus build (the prepared base is reused). Pending the user.
+- **The batch-size and learning-rate watch (D-048).** The loss spike at iteration 12 in both segments (12.8386 in TPd, 12.8343 in TPn) is not attributed. The segments had 21 steps and `warmup_frac` 0.02, so round(0.42) = 0 warmup steps: the full 1e-3 from step 0. The core runs have about 86 warmup steps. Watched in P1 and R1.
+
+**Driven by.** User (2026-11-25), on TPd, TPn and the extraction benchmark.
+
+---
+
 ## D-049 · 2026-11-25 · If 256 windows do not fit in one pass: chunked loss first, then 128 × 2
 
 Extends D-048, which named only 128 × 2.
