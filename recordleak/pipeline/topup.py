@@ -315,9 +315,16 @@ def plan(run_ids: Sequence[str], paths: Paths, slurm: Slurm, max_submitted: int 
     return actions
 
 
-def execute(actions: Sequence[Action], paths: Paths, slurm: Slurm) -> list[str]:
-    """Carry out a plan. Returns one log line per action."""
-    log = []
+def execute(actions: Sequence[Action], paths: Paths, slurm: Slurm, echo: Callable[[str], None] | None = None) -> list[str]:
+    """Carry out a plan. Returns one log line per action, and passes each to `echo` as soon as it is done,
+    so a driver killed partway has already printed what it submitted. Rerunning it is safe: state comes
+    from the queue and the markers, so it submits only what is still missing."""
+    class _Log(list):
+        def append(self, line):
+            super().append(line)
+            if echo is not None:
+                echo(line)
+    log = _Log()
     new_ids: dict[tuple[str, int], int] = {}  # (run, placeholder) -> job id
     counter: dict[str, int] = defaultdict(int)
     for a in actions:
@@ -386,8 +393,13 @@ def main(argv: list[str] | None = None) -> None:
     for r in args.runs:
         print(f"{r}: stage {paths.stage(r)}")
     actions = plan(args.runs, paths, slurm, args.max_submitted)
-    lines = execute(actions, paths, slurm) if args.submit else describe(actions)
-    print("\n".join(lines) if lines else "nothing to do")
+    if args.submit:
+        lines = execute(actions, paths, slurm, echo=lambda line: print(line, flush=True))
+    else:
+        lines = describe(actions)
+        print("\n".join(lines), flush=True)
+    if not lines:
+        print("nothing to do")
 
 
 if __name__ == "__main__":

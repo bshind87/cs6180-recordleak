@@ -83,6 +83,15 @@ Three runs of one config at one seed, all on H200 (D-046): R0b (the baseline), R
   keeps what it measured. If `gpu-short` refuses a 2-hour limit, submit with `--time` at its maximum;
   the partial report is still valid.
 
+### Throughput segments (D-037)
+
+Two core-size runs on the slice, deterministic mode on (TPd) and off (TPn), training only:
+```bash
+for r in TPd TPn; do sbatch --job-name=rl-train-$r $(slurm/topup.sh --sbatch-args train $r) slurm/train.sbatch $r; done
+```
+Then read tokens per second from each run's `outputs/jobs.parquet` (and the per-step times in its log).
+The ratio is what D-037's threshold rule needs, together with the core batch size, which is not decided yet.
+
 `canaries.sbatch` still works for generating a canary set on its own; it needs the base-index directory
 from a prepared base as its second argument.
 
@@ -94,7 +103,9 @@ from a prepared base as its second argument.
 
 ## Running the chain (D-034)
 
-`slurm/topup.sh R1 R2 R3 R4` shows what would be submitted; add `--submit` to do it. Run it on a
+`slurm/topup.sh R1 R2 R3 R4` shows what would be submitted; add `--submit` to do it. With `--submit` it
+prints each submission as it happens. If it dies partway, run it again: it reads state from the queue and
+the markers, so it submits only what is still missing and never a job twice (tested). Run it on a
 login node at least once per training segment while four runs are active. It reads each run's
 stage from the markers in design.md §5 and never submits past the `gpu` cap.
 

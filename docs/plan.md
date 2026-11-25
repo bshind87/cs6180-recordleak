@@ -6,6 +6,10 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 Newest first. One or two lines per entry: what changed, never a result that was not measured.
 
+- **2026-11-25.** The top-up driver was `Killed` on the login node right after submitting R0b (12128152), cause not known.
+  - **It is light:** importing it costs 15.6 MiB on the laptop, with no torch, numpy or pyarrow (pyarrow loads only for `match_gpu_of`). Its own memory is an unlikely cause; a login-session limit or watchdog has not been ruled out.
+  - **It now prints each submission as it happens.** A new test kills it after 1, 3 and 5 submissions, reruns it, and checks the jobs and their chaining match one uninterrupted call. 193 tests pass.
+  - **Core corpus build** running as 12128099 (core-v2).
 - **2026-11-25.** D-046: the core runs use H200.
   - **H200 checks** (user's report): `env_check` clean (139.8 GiB, 132 SMs, bf16, one visible device). `attn_probe` with every SDPA backend allowed in deterministic mode and bit-identical; flash fastest at 0.081 s per pass. Both started within 4 minutes of submission, against a day pending for an A100.
   - **D-047, the tripwire applied:** frequency arm cut and core 2 × {A, B}. Core set `core-v2`: 648 pairs, 5,184 canaries, 34,816 fillers, record fraction 0.151 by arithmetic. L-24 and L-25 added.

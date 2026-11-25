@@ -230,3 +230,36 @@ def test_a_partner_follows_an_h200_lead_onto_an_h200(paths):
     execute(plan(["R2"], paths, s), paths, s)
     (_, extra), = s.extras
     assert "--gres=gpu:h200:1" in extra and not any(a.startswith(("--constraint", "--exclude")) for a in extra)
+
+
+@pytest.mark.parametrize("killed_after", [1, 3, 5])
+def test_a_driver_killed_partway_then_rerun_submits_each_job_once(paths, killed_after):
+    """The driver can die on a login node mid-submission. Rerun, it must finish the plan without
+    duplicating anything: the same jobs, with the same chaining, as one uninterrupted call."""
+    clean = FakeSlurm()
+    run_once(paths, clean)
+
+    class Dying(FakeSlurm):
+        def __init__(self, n):
+            super().__init__()
+            self.left = n
+
+        def submit(self, *a, **k):
+            if self.left == 0:
+                raise KeyboardInterrupt("killed")  # stands in for the process dying
+            self.left -= 1
+            return super().submit(*a, **k)
+
+    s = Dying(killed_after)
+    printed = []
+    with pytest.raises(KeyboardInterrupt):
+        execute(plan(RUNS, paths, s), paths, s, echo=printed.append)
+    assert len(printed) == killed_after, "every submission is printed as it happens"
+    s.left = 10**6
+    execute(plan(RUNS, paths, s), paths, s)
+    names = sorted(n for n, _ in s.submitted)
+    assert names == sorted(n for n, _ in clean.submitted)
+    for r in RUNS:  # each run's segments still form one chain
+        ids = [j.job_id for j in s.jobs if j.name == f"rl-train-{r}"]
+        afters = [a for n, a in s.submitted if n == f"rl-train-{r}"]
+        assert afters[0] == () and afters[1] == (ids[0],)
