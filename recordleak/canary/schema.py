@@ -663,6 +663,9 @@ TABLES: dict[str, TableSpec] = {
         ("run_id", _s), ("slurm_job_id", _s), ("job_kind", _s), ("node", _s), ("gpu_name", _s),
         ("gpu_uuid", _s), ("gpu_memory_mib", _i64), ("slurm_constraint", _s),
         ("torch_version", _s), ("cuda_runtime", _s), ("numpy_version", _s),
+        # D-053: the code each job ran. The commit alone misses uncommitted edits copied to the cluster;
+        # the tree hash covers the Python source that runs (recordleak/ and third_party/nanoGPT/).
+        ("code_commit", _s), ("code_tree_sha256", _s),
         ("start_time", pa.timestamp("s", tz="UTC")), ("last_update_time", pa.timestamp("s", tz="UTC")),
         ("start_step", _i64), ("last_checkpoint_step", _i64), ("tokens_per_sec", _f64),
     ), ("run_id", "slurm_job_id")),
@@ -798,6 +801,33 @@ def _jobs_consistency(table: pa.Table) -> list[str]:
             if latest is None or r["last_update_time"] > latest["last_update_time"]:
                 latest = r
     return p
+
+
+def pair_code_problems(pair: tuple[str, str], jobs: list[dict]) -> list[str]:
+    """D-053: every training job of both runs of a core pair ran the same source tree (`code_tree_sha256`).
+    The commit is not compared: a docs-only commit, or one that records golden hashes, changes it while
+    nothing the run depends on moves, and this check has no override. It is shown as context. A job with no
+    recorded tree hash (written before D-053) counts as different code."""
+    ids: dict[str | None, list[tuple[str, str]]] = {}
+    for j in jobs:
+        if j["run_id"] in pair and j.get("job_kind", "train") == "train":
+            ids.setdefault(j.get("code_tree_sha256"), []).append((f"{j['run_id']}:{j['slurm_job_id']}",
+                                                                    str(j.get("code_commit"))))
+    if len(ids) <= 1:
+        return []
+    detail = "; ".join(f"{', '.join(sorted(n for n, _ in js))} ran tree {str(t)[:12]} "
+                       f"(commit {', '.join(sorted({c[:8] for _, c in js}))})"
+                       for t, js in sorted(ids.items(), key=str))
+    return [f"pair {pair[0]}/{pair[1]} mixes code: {detail}. A change of code within a core pair needs its own "
+            f"decision entry on which runs stay comparable (D-053)"]
+
+
+def validate_pairs(runs: pa.Table, jobs: pa.Table) -> list[str]:
+    """Invariant test 11's cross-table part: each pair ran one source tree across all its jobs."""
+    rows = runs.to_pylist()
+    pairs = sorted({tuple(sorted((r["run_id"], r["paired_run_id"]))) for r in rows if r["paired_run_id"]})
+    job_rows = jobs.to_pylist()
+    return [p for pair in pairs for p in pair_code_problems(pair, job_rows)]
 
 
 # Paired runs must be identical in everything except which side they expose.

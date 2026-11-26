@@ -108,14 +108,15 @@ def compare_weights(pa_: Path, pb: Path) -> dict:
 ENV_KEYS = ("gpu_names", "gpu_memory_mib", "slurm_constraints", "torch", "cuda_runtime", "numpy", "commit",
             "precision", "deterministic", "compile")
 # What every job of one run should share; a difference means the run changed environment mid-chain.
-CHAIN_KEYS = ("gpu_name", "gpu_memory_mib", "torch_version", "cuda_runtime", "numpy_version")
+CHAIN_KEYS = ("gpu_name", "gpu_memory_mib", "torch_version", "cuda_runtime", "numpy_version", "code_commit",
+              "code_tree_sha256")
 
 
 def environment(run: Path) -> dict:
     env: dict = {}
     jobs_path = run / "outputs" / "jobs.parquet"
     if jobs_path.exists():
-        jobs = [j for j in pq.read_table(jobs_path).to_pylist() if j["job_kind"] == "train"]
+        jobs = [j for j in pq.read_table(jobs_path).to_pylist() if j["job_kind"] == "train"]  # older: no code columns
         env["gpu_names"] = sorted({str(j["gpu_name"]) for j in jobs})
         env["gpu_memory_mib"] = sorted({str(j["gpu_memory_mib"]) for j in jobs})
         env["slurm_constraints"] = sorted({str(j["slurm_constraint"]) for j in jobs})
@@ -126,10 +127,13 @@ def environment(run: Path) -> dict:
         env["torch"] = sorted({str(j.get("torch_version")) for j in jobs})
         env["cuda_runtime"] = sorted({str(j.get("cuda_runtime")) for j in jobs})
         env["numpy"] = sorted({str(j.get("numpy_version")) for j in jobs})
+        # D-053: each job's code. R0k ran 8f3303f6 for steps 0-175 and ba9bf840 after; its manifest showed one.
+        if any(j.get("code_commit") for j in jobs):
+            env["commit"] = sorted({str(j.get("code_commit")) for j in jobs})
         env["chain_consistent"] = len({tuple(j.get(k) for k in CHAIN_KEYS) for j in jobs}) <= 1
     if (run / "run_manifest.json").exists():
         m = json.loads((run / "run_manifest.json").read_text())
-        env["commit"] = m.get("commit")
+        env.setdefault("commit", m.get("commit"))  # first job only; jobs written before D-053
         for k in ("torch", "cuda_runtime", "numpy"):
             env.setdefault(k, m.get(k))  # only when jobs.parquet is missing
     if (run / "config.toml").exists():

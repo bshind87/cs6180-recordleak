@@ -61,6 +61,9 @@ class RunSpec:
     # [checkpoints] kill_pace: the determinism check's killed run only (R0k, D-037). The job that starts at
     # step 0 is paced to take kill_pace times its time limit, so Slurm kills it mid-run (StepPacer).
     kill_pace: float = 0.0
+    # [run] paired_run_id: the core pair's other run (D-020). Training refuses to start a job that would
+    # make the pair mix source trees (D-053, state.check_pair_code). Empty for unpaired runs (R0, P1).
+    paired_run_id: str = ""
     eval_schedule: str = ""
     eval_log_points: int = 0
     canaries: Path | None = None  # [eval]: the canary set evaluation reads
@@ -136,6 +139,13 @@ def load_run(path: str | os.PathLike) -> RunSpec:
         raise ValueError(f"{path}: kill_pace = {spec.kill_pace}: at 1 or less the run can finish before its limit")
     if spec.kill_pace and not spec.resume_every_steps:
         raise ValueError(f"{path}: kill_pace needs resume_every_steps, so the kill lands after a known checkpoint")
+    if spec.paired_run_id:
+        mate = path.parent / f"{spec.paired_run_id}.toml"
+        if spec.paired_run_id == spec.run_id or not mate.exists():
+            raise ValueError(f"{path}: paired_run_id = {spec.paired_run_id!r} names no other run config here")
+        back = tomllib.loads(mate.read_text()).get("run", {}).get("paired_run_id")
+        if back != spec.run_id:
+            raise ValueError(f"{path}: pairs with {spec.paired_run_id}, which pairs with {back!r}, not {spec.run_id}")
     return spec
 
 

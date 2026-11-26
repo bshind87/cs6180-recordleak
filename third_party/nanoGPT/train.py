@@ -40,7 +40,7 @@ from model import GPTConfig, GPT
 from recordleak.train.runconfig import (build_loader, evaluation_steps, load_run, require_hard_kill_semantics,
                                         test_kill_point, KILL_TEST_FAILED, StepPacer)
 from recordleak.train.schedule import wsd_lr
-from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, check_gpu_class, eval_ckpt_path, file_sha256, load_resume,
+from recordleak.train.state import (FINAL_FP16, TRAIN_DONE, check_gpu_class, check_pair_code, this_process_code, eval_ckpt_path, file_sha256, load_resume,
                                     merge_job_rows, save_fp16, save_resume, set_rng_state, state_sha256, write_job_row,
                                     write_marker)
 from recordleak.train.steplog import OccurrenceLog, LossLog
@@ -116,6 +116,8 @@ if (run_dir / KILL_TEST_FAILED).exists():
 if (run_dir / TRAIN_DONE).exists():
     print(f"{run_dir / TRAIN_DONE} exists: training is complete")
     sys.exit(0)
+# recordleak: a core run's job refuses to start if it would make its pair mix code (D-053)
+check_pair_code(spec, run_config, this_process_code())
 os.makedirs(out_dir, exist_ok=True)
 # recordleak: the run's own config and a manifest beside its outputs, for the durable copy (copy_list.txt)
 if not (run_dir / 'config.toml').exists():

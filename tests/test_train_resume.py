@@ -279,12 +279,17 @@ def test_a_kill_paced_run_killed_mid_run_resumes_unpaced_and_bit_identical(corpu
 
 
 def test_a_kill_paced_run_reads_the_end_time_from_the_environment(corpus, tmp_path):
-    """No squeue on PATH at all: the exported end time must be enough."""
+    """No squeue on PATH at all: the exported end time must be enough.
+
+    The end time is fixed before the subprocess starts, so the margin must outlast its startup on the
+    slowest node. 8 s did not: on c0656 (suite 12147690, training tests about 1.8x slower than on c0596) the
+    pacer read -1 s, so 9 s or more had passed. 60 s of margin, with kill_pace just above 1 so the sleeps
+    stay short (1.05 * 60 / 15 = 4.2 s a step), and the kill after step 4, past the step-3 checkpoint."""
     import time as _time
     run = tmp_path / "run"
-    config = write_config(tmp_path / "run.toml", corpus, run, "kill_pace = 2.0")
-    env = {"SLURM_JOB_ID": "4242", "SLURM_JOB_END_TIME": str(int(_time.time()) + 8), "PATH": "/usr/bin:/bin"}
-    assert train(config, kill="8:after_step", extra_env=env) == -signal.SIGKILL
+    config = write_config(tmp_path / "run.toml", corpus, run, "kill_pace = 1.05")
+    env = {"SLURM_JOB_ID": "4242", "SLURM_JOB_END_TIME": str(int(_time.time()) + 60), "PATH": "/usr/bin:/bin"}
+    assert train(config, kill="4:after_step", extra_env=env) == -signal.SIGKILL
     assert "(SLURM_JOB_END_TIME)" in train.last.stdout
 
 
@@ -349,3 +354,40 @@ def test_gpu_killed_and_resumed_run_is_bit_identical(gpu_baseline, corpus, tmp_p
     assert train(config, kill=kill, extra_env=GPU_ENV) == -signal.SIGKILL
     assert train(config, extra_env=GPU_ENV) == 0
     assert_identical(gpu_baseline, results(tmp_path / "run"))
+
+
+def _pair_configs(tmp_path, corpus):
+    """Two runs PA and PB that name each other (D-053), as R1 and R2 do."""
+    cfg = tmp_path / "configs"
+    cfg.mkdir()
+    for run, mate in (("PA", "PB"), ("PB", "PA")):
+        path = write_config(cfg / f"{run}.toml", corpus, tmp_path / "runs" / run)
+        path.write_text(path.read_text().replace('run_id = "T0"', f'run_id = "{run}"\npaired_run_id = "{mate}"'))
+    return cfg / "PA.toml", tmp_path / "runs"
+
+
+def _foreign_job(run_dir: Path, **code):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from recordleak.canary.schema import TABLES
+    row = {f.name: None for f in TABLES["jobs"].schema} | {"run_id": run_dir.name, "slurm_job_id": "777",
+                                                           "job_kind": "train", "start_step": 0, **code}
+    (run_dir / "jobs").mkdir(parents=True, exist_ok=True)
+    pq.write_table(pa.Table.from_pylist([row], schema=TABLES["jobs"].schema), run_dir / "jobs" / "777.parquet")
+
+
+def test_a_core_pair_job_that_would_mix_code_refuses_to_start(corpus, tmp_path):
+    """The mate ran other code (here: an edited source tree under the same commit). The job refuses before
+    it writes anything; with the mate on this code, it trains and records its own identity."""
+    from recordleak.train.state import code_identity
+    config, runs = _pair_configs(tmp_path, corpus)
+    mine = code_identity()
+    _foreign_job(runs / "PB", code_commit=mine["code_commit"], code_tree_sha256="0" * 64)
+    assert train(config, allow_exit=1) == 1
+    assert "pair PA/PB mixes code" in train.last.stderr and "(D-053)" in train.last.stderr
+    assert not (runs / "PA" / "jobs").exists(), "refused before writing a job row"
+    _foreign_job(runs / "PB", **mine)
+    assert train(config) == 0
+    import pyarrow.parquet as pq
+    rows = pq.read_table(runs / "PA" / "outputs" / "jobs.parquet").to_pylist()
+    assert [(r["code_commit"], r["code_tree_sha256"]) for r in rows] == [(mine["code_commit"], mine["code_tree_sha256"])]

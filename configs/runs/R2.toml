@@ -7,6 +7,7 @@
 
 [run]
 run_id = "R2"
+paired_run_id = "R1"  # D-053: every job of both runs must run one source tree
 run_dir = "$RL_SCRATCH/runs/R2"
 seed = 1
 data_order_seed = 1

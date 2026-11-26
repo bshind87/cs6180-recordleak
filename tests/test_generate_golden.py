@@ -1,7 +1,9 @@
 """The generator's output must not change unless a change means to change it.
 
-GOLDEN was recorded on 2026-11-25 with the generator and near-miss filter as they generated core-v2, before
-the filter's comparison windows were cached. Any later change to the generator, the filter, the templates or
+GOLDEN was first recorded on 2026-11-25 with the generator and near-miss filter as they generated core-v2,
+before the filter's comparison windows were cached, and re-recorded the same day for D-052 (no generated
+value inside another), from an Explorer run, the path that generates core-v3. Both edit-distance paths
+(rapidfuzz and the pure-Python fallback) reproduce it. Any later change to the generator, the filter, the templates or
 the rendering must reproduce it byte for byte, or it changes what the model trains on. A change that is
 meant to alter the output must say so: record a new GOLDEN in the same commit, with the reason, under a new
 canary set id for any real set.
@@ -22,8 +24,11 @@ GOLDEN = {
     "templates": "a60431baa93faef8332e2b8a3e45f825ba6408efb8c7ed44ede63d1374745fc7",
     "pools": "a587dabff36d2263175994c9521d7da8aa9370df744026f41483f9757498340c",
     "canaries": "021187b262bd220f5940f15d337ba2ff354d848f2b493498c4b54cdf890c75ae",
-    "fillers": "996516be7091a13022fe1c4e9448ec17dca25910c828022824d52139bc3f26ad",
-    "draw_stats": "f21b162288e2766eed4d847bfe11cd0d8bc58a985853ee55a2aead8d3ee69b59",
+    # D-052 (no value inside another), recorded from Explorer, suite 12147690 at 33e3a90, rapidfuzz path;
+    # the laptop produced the same. The first change is filler F000910 ("Boslora" lay inside "Bosloras");
+    # blocks, templates, pools, canaries and the fillers before it are unchanged.
+    "fillers": "aa268d8b5eb6002ac966a7149eccd089feb791bd557b5c70f5008751baff8ffd",
+    "draw_stats": "54cd71b564483c4a9b0eeedd1d8b7bb42dfbb86af0209b1a47cb7516146a1b78",
     "counts": "104 canaries, 1300 fillers, 4 pools",
 }
 

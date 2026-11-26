@@ -4,6 +4,16 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 ## Progress log
 
+- **2026-11-25.** Explorer suite 12147690 at 33e3a90 (read on the cluster): 3 failed, 309 passed, 3 skipped, 395 s.
+  - **The golden tests failed as planned** (D-052), and printed the same hashes the laptop produced: fillers `aa268d8b…`, draw stats `54cd71b5…`, the other five unchanged. Recorded in `GOLDEN`.
+  - **The two paced tests that timed out at 300 s now pass,** in 19 and 17 s.
+  - **New failure, a fixed margin:** the end-time test exported `SLURM_JOB_END_TIME` = start + 8 s, and the pacer read −1 s, so 9 s or more passed before the first step. On c0656 the training tests ran about 1.8× slower than on c0596 (12147369), where the same test passed in under 9.5 s. The test now has a 60 s margin with `kill_pace = 1.05` (4.2 s a step) and a kill after step 4.
+  - **Suite cost:** the exposure benchmark test is now the largest single item (140 s of 395 s).
+  - **The new golden passes locally on both edit-distance paths:** rapidfuzz (`.venv-py312`) in 3.3 s, pure Python (`/opt/anaconda3`) in 6,818 s of wall time. That second run was estimated at 3 minutes from the old golden's 198 s on the same path; why it took 34× longer was not established.
+- **2026-11-25.** Validate-only on the failed core-v1 corpus (12147691, read on the cluster): **identical to the recorded problems, string for string** (46 under test 6, no differences), with test 6 run both ways.
+  - **Per test:** test 6 exhaustive 687.9 s (A) and 672.8 s (B); test 6 fast 8.4 s and 8.0 s, about 82× faster. Test 4 63.0 s and 61.4 s. Loading and checksums 10.3 s, test 10 6.6 s, the rest under 3 s. Total with both forms 1,514.4 s.
+  - **So a build's validate, with the fast form only (the default), is about 150 s by arithmetic, against 1,781 s for core-v1.** Test 4 is now the largest term: it re-encodes each record once per placement.
+
 - **2026-11-25.** Core-v1 failed test 6; the Explorer suite; D-037 closed (user's reports).
   - **Corpus core-v1 (12135557) FAILED at 6 h 22 min**, invariant test 6 only: 22 names and 6 digit strings of unexposed canaries in the packed text of both corpora. Generation and packing were correct (record window fraction 0.1341; `tokens_val.bin` identical across A and B). Validate took 1,781 s. Cause, from the records: values inside other generated values (D-052). The fallback is gone; core-v3 is the only line.
   - **Fixed (D-052):** no value inside another, checked at draw time; test 6 also checked on the canary set at generation; a failed build writes `build_failed.json` instead of its pass markers. In the small golden set the first change is filler F000910 (`Boslora` inside `Bosloras`); blocks, templates, pools, canaries and fillers before it are byte-identical. The new golden is recorded from an Explorer run.

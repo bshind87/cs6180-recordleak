@@ -13,6 +13,23 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-053 · 2026-11-25 · Every job records its code; a core pair runs one source tree
+
+**Why.** `run_manifest.json` records the commit of a run's first job only. R0k's chain ran 8f3303f6 for steps 0 to 175 and ba9bf840 for 175 to 336, after the resume fix, and its records showed one commit. The determinism comparison was right to pass it: there the environment is context, and the numbers were bit-identical. For a core pair the same thing would be silent code mixing, which test 11, reading one commit per run, could not see. The repo is copied to the cluster between sessions, so this is a realistic failure.
+
+**Decision.**
+- **Every job row records `code_commit` and `code_tree_sha256`** (`jobs.parquet`). The tree hash covers the Python source that runs (`recordleak/`, `third_party/nanoGPT/`), so it sees uncommitted edits and is the same for the same source whatever the git state.
+- **Run configs name the pair mate** (`[run] paired_run_id`, R1/R2, R3/R4, R5/R6), checked to be reciprocal when the config is loaded.
+- **A job that would make its pair mix code refuses to start,** before writing anything, if any training job of the run or of its mate ran a different source tree (`code_tree_sha256`). The commit is recorded as context for the write-up, not compared: a docs-only commit, or the commit that records golden hashes, changes it while nothing the run depends on moves, and a check with no override must not refuse on that. A job with no recorded tree hash counts as different.
+- **Test 11 checks the same** across `runs` and `jobs` (`validate_pairs`).
+- **A code change within a core pair needs its own decision entry,** saying which runs stay comparable and how the pair is completed (restarted on one identity, or a recorded exception). There is no switch to override the refusal; such an entry would add one deliberately.
+- **Unpaired runs (R0, P1) are not refused.** Their comparisons report the per-job commits as context (`compare.py` now lists every job's commit and checks it in the chain-consistency keys).
+
+**Alternatives considered.**
+- *Gate on the commit as well* (first built, 2026-11-25). Rejected: it would block a pair's resume for any later commit, docs included, with no override.
+- *Commit only, with a dirty flag.* Rejected: a dirty flag says that something differs from the commit, not what, so two dirty jobs under one commit could still have run different code. The tree hash identifies the source exactly.
+- *Check only in the analysis.* Rejected: a mixed pair would then be found after both runs had spent their GPU time.
+
 ## D-052 · 2026-11-25 · No generated value inside another; test 6 checked at generation and, fast, at build
 
 **Why.** Corpus `core-v1` (canary set `core-v2`, job 12135557) failed invariant test 6 after 6 h 22 min. 22 names and 6 digit strings of unexposed canaries occurred in the packed text of both corpora. All seven values checked were inside another generated value:
