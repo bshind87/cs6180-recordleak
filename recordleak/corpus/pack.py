@@ -18,6 +18,7 @@ The validation stream is cut into windows the same way and carries no records (D
 from __future__ import annotations
 
 import json
+from collections import Counter
 import random
 from dataclasses import dataclass
 from pathlib import Path
@@ -132,7 +133,11 @@ def build(tok: Tokenizer, train_stream: np.ndarray, val_stream: np.ndarray, bloc
     spans = [list(s) for s in sorted({(s.span[0], s.span[1], s.reps) for s in slots})]
     manifest = {"n_windows": n_windows, "window_len": window_len, "window_multiple": window_multiple,
                 "placement_seed": seed, "train_tokens_dropped": int(train_stream.size - n_windows * window_len),
-                "val_windows": n_val, "occurrences": len(placements), "corpora": {}}
+                "val_windows": n_val, "occurrences": len(placements),
+                # 2026-11-26: the total counts fillers too; read beside D-051's canary-only figure, it was
+                # mistaken for a second, disagreeing prediction.
+                "occurrences_by_kind": dict(sorted(Counter(p.slot.kind for p in placements).items())),
+                "corpora": {}}
     for side, corpus_id in corpus_ids.items():
         d = out / corpus_id
         d.mkdir(parents=True, exist_ok=True)

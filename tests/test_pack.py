@@ -107,6 +107,13 @@ def tokens(path):
 def test_a_clean_build_passes_every_invariant(world):
     m = world["manifest"]
     assert m["n_windows"] % MULTIPLE == 0 and m["occurrences"] > 100
+    cs = world["cs"]
+    side_a = {b.block_id for b in cs.blocks if b.side == "A"}
+    from recordleak.canary.schema import planned_reps
+    block_of = {b.block_id: b for b in cs.blocks}
+    canary_slots = sum(planned_reps(block_of[c.block_id], "A") for c in cs.canaries if c.block_id in side_a)
+    assert m["occurrences_by_kind"] == {"canary": canary_slots, "filler": len(cs.fillers)}
+    assert sum(m["occurrences_by_kind"].values()) == m["occurrences"]
     assert run(world) == {}
 
 

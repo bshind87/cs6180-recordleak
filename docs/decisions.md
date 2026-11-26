@@ -58,7 +58,7 @@ Partly supersedes D-047, which cut the frequency arm under D-040's tripwire. D-0
 
 **Decision.**
 - **The core canary set becomes `core-v3`** (`configs/core-v3.toml`): `core-v2`'s layout plus the frequency arm as it was in `core-v1` (2 fields × 2 shared counts × 8 levels × 3 blocks, at `mid`).
-  - **By arithmetic from the layout** (a test pins these): 744 pairs, 5,952 canaries, 34,432 fillers, and 124,464 canary occurrences per corpus. Over about 1,096,192 windows the record fraction is about 0.145.
+  - **By arithmetic from the layout** (a test pins these): 744 pairs, 5,952 canaries, 34,432 fillers, and 124,464 canary occurrences per corpus; with the fillers, 158,896 placements. Over about 1,096,192 windows the record fraction (all placements) is about 0.145.
   - **The id is new** so neither `core-v1` nor `core-v2` can be reused by the build's skip-if-exists logic.
 - **Built as corpus `core-v2`** on the prepared base `core-v1` (`corpus.sbatch core-v2`). Tokenizer, base text, background and base-text index are unchanged, so prepare is not rerun.
 - **Job 12135557 runs on as the fallback:** corpus `core-v1` with canary set `core-v2`. `core-v3` is generated after it finishes.

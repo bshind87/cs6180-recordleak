@@ -4,6 +4,11 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 ## Progress log
 
+- **2026-11-26.** Corpus core-v2 built (canary set core-v3, job 12150832): no invariant problems. `occurrences` 158,896 counts every placement: 124,464 canary occurrences (D-051's figure) plus 34,432 fillers, so the record window fraction is 158,896 / 1,096,192 = 0.14495. Tests 5 and 8 check each item's count against the plan; the total is arithmetic. Validate 134.5 s (test 6 fast 10.8 and 10.1 s, test 4 about 50 s each), pack 29.5 s.
+  - **`eval_log_points = 3` in R1 to R6.** Log-spaced points at 1/8, 1/16 and 1/32 of training (steps 535, 268 and 134 at about 4,282 steps), so exact exposure runs at the final checkpoint plus those three: design.md §6, and the four-checkpoint basis of the 27.7 GPU-h budget.
+  - **3 matches the design; the budget does not force it.** 27.7 GPU-h already fits before 12-05, and the real cost may be lower, by an amount not yet measured. BM (0.698 s per canary) was an untrained core-size model; bm_trained (0.11 to 0.16 s) was R0b, about a tenth of the core's size, so its seconds do not compare. Its 45.9% mean expansion was for the most-repeated exposed canaries, which prune hardest; unexposed ones expanded 81.4%, exposed ones at 4 and 16 repetitions 49% to 100%, and half of every corpus's canaries are unexposed.
+  - **To be measured on R1, while the campaign runs:** `sbatch slurm/bm_trained.sbatch R1 sample 200 134 <final step>`, a uniform sample of 200 of the 6-digit canaries, on the earliest exposure checkpoint (step 134, least memorized, the dearest) and the final one, in bf16 and fp32. Mean seconds times the 6-digit canary count is a measured cost per checkpoint at core size. More log-spaced points are decided on that number.
+
 - **2026-11-25.** Explorer suite 12147690 at 33e3a90 (read on the cluster): 3 failed, 309 passed, 3 skipped, 395 s.
   - **The golden tests failed as planned** (D-052), and printed the same hashes the laptop produced: fillers `aa268d8b…`, draw stats `54cd71b5…`, the other five unchanged. Recorded in `GOLDEN`.
   - **The two paced tests that timed out at 300 s now pass,** in 19 and 17 s.

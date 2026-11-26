@@ -45,8 +45,9 @@ deterministic = true
 resume_every_minutes = 10  # a single job (D-050); the resume path is insurance
 eval_steps = []
 eval_schedule = "core"
-# Not decided: set with the exposure benchmark (plan.md). Training refuses to start while it is 0.
-eval_log_points = 0
+# 3 (2026-11-26): log-spaced points at 1/8, 1/16 and 1/32 of training, so exact exposure runs at the final
+# checkpoint plus those three (design.md section 6), the 4-checkpoint basis of the exposure budget.
+eval_log_points = 3
 
 [eval]
 canaries = "$RL_DURABLE/canaries/core-v3"
