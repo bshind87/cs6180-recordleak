@@ -56,8 +56,14 @@ tokenizer = "$RL_SCRATCH/prepared/core-v1/tokenizer/tokenizer.json"
 [slurm]
 # match_gpu_of stays available for a pair run on A100, whose two classes the type alone does not fix.
 partition = "gpu"
-time = "02:00:00"  # one job: about 4,282 steps x 394 ms, roughly 28 minutes by arithmetic (D-050)
-eval_time = "04:00:00"
+# 45 min (2026-11-26): about 4,282 steps x 394 ms (TPd) is roughly 28 minutes by arithmetic (D-050); the rest
+# covers startup, compile and checkpoint writes, not yet measured at core size. A short request backfills on
+# a saturated gpu partition (2 h kept R0 and BM waiting). An overrun resumes, but only after a resubmission.
+time = "00:45:00"
+# 30 min (2026-11-26): 41 checkpoints x 11.26 s (eval_bench, 17,856 probes at core size) is about 8 min of
+# scoring by arithmetic, plus model loads and table writes. Evaluation does not resume: a killed job reruns
+# from the start. The four-format grid (39.6 s a checkpoint) is not in recordleak/eval/run.py yet.
+eval_time = "00:30:00"
 cpus_per_task = 4
 mem = "64G"
 gres = "gpu:h200:1"

@@ -1,10 +1,14 @@
 # Do structured records memorize faster than prose?
 
-**Working proposal, revision 4 — not for submission**
+**Working proposal, revision 5 — not for submission**
 
 Train small language models from scratch on corpora containing synthetic personal records planted at known repetition counts. Measure when they start leaking, and whether the format of the record changes the answer.
 
 ## Revision note
+
+Changes from revision 4 (2026-11-26):
+
+- **Unknown 1 now says that its answer is conditional on the training run.** The first core run showed the extraction rate still rising at the final checkpoint and extraction concentrated in the learning-rate decay, so a repetition threshold belongs to a budget, a schedule and a checkpoint (design.md L-27, L-28). No section is renumbered.
 
 Changes from revision 3 (2026-11-10):
 
@@ -76,6 +80,8 @@ This section is the reason the project is worth doing, so it is the longest one.
 *Scope: tested.*
 
 For prose, memorization is understood to scale roughly log-linearly with the number of times a sequence appears. No equivalent curve exists for the same facts in record form, so the practical question a bank would ask — *how many times can a record appear before the model can reproduce it?* — has no published answer for any format.
+
+The answer this design can give is conditional on the training run: a threshold measured here belongs to one training budget (one epoch over about a billion tokens), one learning-rate schedule, and the checkpoint at which it is read, and a longer run or another schedule would move it (design.md L-27, L-28).
 
 *Reasons to expect records leak sooner.* The template is shared across many records, so it is learned almost immediately; only the slot values remain to be bound. Field keys act as unambiguous retrieval cues — `Account ID:` points at exactly one kind of continuation. Delimiters mark where the secret begins and ends, removing the boundary ambiguity that makes prose spans fuzzy.
 

@@ -4,7 +4,7 @@ Append-only, newest first. Never change what a past entry decided. If a decision
 
 "Review" refers to the design review of 2026-10-29. Each entry restates the review point it cites, so the entry makes sense on its own.
 
-Plain section references (§) are to the current [proposal](memorization-proposal.md), revision 4. They were checked against revision 3 on 2026-10-29. Revision 4 (2026-11-10) rewrote only §4, its appendix entry and the reading list, without renumbering. Where an entry cites text that a later revision removed, the reference names its revision:
+Plain section references (§) are to the current [proposal](memorization-proposal.md), revision 5 (2026-11-26), which renumbered nothing, so references to revision 4 still hold. They were checked against revision 3 on 2026-10-29. Revision 4 (2026-11-10) rewrote only §4, its appendix entry and the reading list, without renumbering. Where an entry cites text that a later revision removed, the reference names its revision:
 - "rev 1" is the 2026-09-29 draft (commit `afb84a3`).
 - "rev 2" is commit `7dd163c`.
 - "rev 3" is commit `6949020`.

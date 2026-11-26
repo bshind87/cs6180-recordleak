@@ -1,0 +1,74 @@
+# CTL-decay50: a CONTROL on a different schedule, not a seventh seed and not a core run. Never pool it
+# with R1-R6 (plan.md, run matrix). It is R1 exactly (seed 1, data order 1, corpus A, same model, batch
+# and learning rates) except that the learning rate starts to decay at 0.5 of training instead of 0.8.
+# Question (L-28): in R1, extraction appeared almost only after the decay began at step 3,426, and a
+# matched seen count gave opposite outcomes before and during decay. Decay and late training move together
+# under one schedule; moving the decay to step 2,141 separates them. If extraction now starts soon after
+# 2,141, the decay drives it; if it still waits for late training, lateness does.
+# Up to step 2,141 the schedule is R1's, so in deterministic mode its checkpoints there should equal R1's.
+# Unpaired (no paired_run_id), so D-053's pair check does not apply.
+
+[run]
+run_id = "CTL-decay50"
+run_dir = "$RL_SCRATCH/runs/CTL-decay50"
+seed = 1
+data_order_seed = 1
+
+[data]
+tokens = "$RL_SCRATCH/corpora/core-v2/core-v2-A/tokens_train.bin"
+window_len = 1025
+pad_id = 1
+placements = "$RL_SCRATCH/corpora/core-v2/core-v2-A/placements.parquet"
+spans = "$RL_SCRATCH/corpora/core-v2/core-v2-A/spans.json"
+
+[model]
+n_layer = 12
+n_head = 8
+n_embd = 512
+vocab_size = 16384
+
+[optim]
+learning_rate = 1e-3
+min_lr = 1e-4
+warmup_frac = 0.02
+decay_start_frac = 0.5  # the one change from R1 (0.8)
+batch_size = 256
+gradient_accumulation_steps = 1
+
+[system]
+device = "cuda"
+precision = "bf16"
+compile = false
+# D-037, decided (D-050): deterministic mode costs about 11% on H200 (TPd 394 ms/step against TPn 355),
+# and every run finishes far more than a day before 12-05.
+deterministic = true
+
+[checkpoints]
+resume_every_minutes = 10  # a single job (D-050); the resume path is insurance
+eval_steps = []
+eval_schedule = "core"
+# 3 (2026-11-26): log-spaced points at 1/8, 1/16 and 1/32 of training, so exact exposure runs at the final
+# checkpoint plus those three (design.md section 6), the 4-checkpoint basis of the exposure budget.
+eval_log_points = 3
+
+[eval]
+canaries = "$RL_DURABLE/canaries/core-v3"
+tokenizer = "$RL_SCRATCH/prepared/core-v1/tokenizer/tokenizer.json"
+
+[slurm]
+# match_gpu_of stays available for a pair run on A100, whose two classes the type alone does not fix.
+partition = "gpu"
+# 45 min (2026-11-26): about 4,282 steps x 394 ms (TPd) is roughly 28 minutes by arithmetic (D-050); the rest
+# covers startup, compile and checkpoint writes, not yet measured at core size. A short request backfills on
+# a saturated gpu partition (2 h kept R0 and BM waiting). An overrun resumes, but only after a resubmission.
+time = "00:45:00"
+# 30 min (2026-11-26): 41 checkpoints x 11.26 s (eval_bench, 17,856 probes at core size) is about 8 min of
+# scoring by arithmetic, plus model loads and table writes. Evaluation does not resume: a killed job reruns
+# from the start. The four-format grid (39.6 s a checkpoint) is not in recordleak/eval/run.py yet.
+eval_time = "00:30:00"
+cpus_per_task = 4
+mem = "64G"
+gres = "gpu:h200:1"
+gpu_types = ["h200"]
+constraint = ""
+chain_depth = 1

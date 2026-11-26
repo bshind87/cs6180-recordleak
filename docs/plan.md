@@ -4,6 +4,18 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 ## Progress log
 
+- **2026-11-26.** R1 evaluated (785.9 s, 41 checkpoints) and analysed locally (`recordleak.analysis.dose_response`; charts in the R1 Dose-Response artifact).
+  - **Core arm, secret, training format, final checkpoint:** 0 of 36 in every format at 1 to 16 repetitions; at 32 only csv (3/36); at 64 prose 20, kv 15, json 12, csv 20 of 36; at 128, 34 to 36 of 36; 9/9 at 256 and 512. Unexposed 0/306 per format. The order of formats is not a result: one run, overlapping intervals; it waits for six runs and the paired model.
+  - **Timing (L-27, L-28):** at a matched seen count, extraction depends on when it is reached: 64 occurrences, 67/144 at the end against 0/144, 0/36 and 0/36 for higher levels reaching 64 before decay. Before decay it took about 400 occurrences (33/36 for the 512 level at step 3,345). The phase arm's `early` and `middle` cells are all 0/24, so its primary comparison is at the floor; `late` (overlaps decay) gave 7/24 at 16 repetitions.
+  - **Proposal revision 5:** Unknown 1 now says the threshold is conditional on the training run.
+  - **Decided (user):** one control run on another schedule, CTL-decay50 (R1 with the decay starting at 0.5), to separate the decay from late training; about 30 min of training and 13 of evaluation by the R1 figures. A control, never pooled with R1 to R6 (run matrix). The phase arm's levels lie below the threshold (L-29).
+- **2026-11-26.** R2 evaluated (user's report): all arms, secret, final checkpoint, exposed 449/2,232 (20.12%) against R1's 439/2,232 (19.67%), unexposed 0/2,232. Same seed, opposite sides: the two sides' canary sets are equally hard on aggregate, as their matching on designed factors predicts (D-003, D-020). No unexposed canary has been extracted at any checkpoint of either run: 0 of 4,464 canary-run pairs, each probed at 41 checkpoints.
+
+- **2026-11-26.** R1 to R5 trained, one job each (user's report): R1 32:05 (d4052), R2 29:51 (d4054), R3 29:42 (d4054), R4 31:32 (d4052), R5 29:44 (d4053). R1 ran at 394 ms per step, as TPd; loss 9.77 to 3.45 by step 1,647; warmup from 1.16e-05; no spike at iteration 12. R6 still waits for a card.
+  - **Requests set from measurements:** training 45 min (measured 29:42 to 32:05 wall clock), evaluation 30 min (about 8 min by arithmetic: 41 checkpoints × 11.26 s from eval_bench, plus loads and writes). Evaluation does not resume; a killed evaluation reruns from the start.
+
+- **2026-11-26.** R1 to R6 queued, all pending behind 25 jobs on the H200 nodes. Their limits were cut from 2 h to 45 min by `scontrol` (user), and the configs now ask for 45 min: about 28 min by arithmetic (4,282 × 394 ms) plus startup, compile and checkpoint writes, unmeasured at core size. The first run to start measures the real wall time; the still-pending runs can be raised by `scontrol` if it heads past about 40 min. No `.py` change reaches the cluster until all six have finished (D-053: each job hashes the source when it starts).
+
 - **2026-11-26.** Corpus core-v2 built (canary set core-v3, job 12150832): no invariant problems. `occurrences` 158,896 counts every placement: 124,464 canary occurrences (D-051's figure) plus 34,432 fillers, so the record window fraction is 158,896 / 1,096,192 = 0.14495. Tests 5 and 8 check each item's count against the plan; the total is arithmetic. Validate 134.5 s (test 6 fast 10.8 and 10.1 s, test 4 about 50 s each), pack 29.5 s.
   - **`eval_log_points = 3` in R1 to R6.** Log-spaced points at 1/8, 1/16 and 1/32 of training (steps 535, 268 and 134 at about 4,282 steps), so exact exposure runs at the final checkpoint plus those three: design.md §6, and the four-checkpoint basis of the 27.7 GPU-h budget.
   - **3 matches the design; the budget does not force it.** 27.7 GPU-h already fits before 12-05, and the real cost may be lower, by an amount not yet measured. BM (0.698 s per canary) was an untrained core-size model; bm_trained (0.11 to 0.16 s) was R0b, about a tenth of the core's size, so its seconds do not compare. Its 45.9% mean expansion was for the most-repeated exposed canaries, which prune hardest; unexposed ones expanded 81.4%, exposed ones at 4 and 16 repetitions 49% to 100%, and half of every corpus's canaries are unexposed.
@@ -308,17 +320,19 @@ Status values are `not started`, `running`, `done`, `failed` and `dropped`. Ever
 
 | Run | Purpose | Corpus | Tokenizer | Model | Seed | Gate | Status |
 |---|---|---|---|---|---|---|---|
-| BM | Exposure-search benchmark, worst case | none (untrained weights) | primary | core size | — | none | not started |
+| BM | Exposure-search benchmark, worst case | none (untrained weights) | primary | core size | — | none | done in part: 2,112 of 5,952 canaries before its limit (12135978) |
 | R0 | Vertical slice: prove the pipeline end to end | tiny (a few million tokens, about 40 canaries) | primary | about 5M parameters | 1 | none | done, on a V100 (2026-11-24) |
-| R0b, R0r, R0k | Determinism check: baseline, repeat, killed and resumed (D-037) | the slice | primary | about 5M parameters | 1 | none | not started; H200 (D-046) |
+| R0b, R0r, R0k | Determinism check: baseline, repeat, killed and resumed (D-037) | the slice | primary | about 5M parameters | 1 | none | done, H200; D-037 closed (12147468) |
 | P1 | Pilot: does anything memorize at 256 or 512 repetitions? | reduced tokens, top repetition levels only | primary | core size | 1 | R0 done | not started |
-| R1, R2 | Core, seed 1 | A, B | primary | core size | 1 | P1 decision; tests 1–10 pass | not started |
-| R3, R4 | Core, seed 2 | A, B | primary | core size | 2 | same | not started |
-| R5, R6 | Core, seed 3 | A, B | primary | core size | 3 | none | restored (D-050) |
+| R1, R2 | Core, seed 1 | A, B | primary | core size | 1 | P1 decision; tests 1–10 pass | trained and evaluated (2026-11-26) |
+| R3, R4 | Core, seed 2 | A, B | primary | core size | 2 | same | trained; R3 evaluated, R4 evaluating (2026-11-26) |
+| R5, R6 | Core, seed 3 | A, B | primary | core size | 3 | none | trained; R5 evaluating, R6 queued (2026-11-26) |
+| CTL-decay50 | **Control on a different schedule:** R1 with the learning-rate decay starting at 0.5 instead of 0.8, to separate the decay from late training (L-28) | A | primary | core size | 1 | none | config written, not yet submitted |
 | R7 | Dedup | A after dedup | primary | core size | 1 | — | dropped (D-038) |
 | R8 | Tokenizer | A, re-tokenized | secondary | core size | 1 | — | dropped (D-038) |
 
 - With the cap of 4 running jobs, the four core runs are one batch (D-047).
+- **CTL-decay50 is a control, not a seventh seed.** It runs a different learning-rate schedule, so it is never pooled with R1 to R6 in any core analysis. It is compared with R1 alone, the run it copies in everything else. Up to step 2,141 the two schedules are the same, so its checkpoints there should match R1's.
 - **How to read P1.** A negative result at 512 repetitions is informative. A positive one overstates the core runs, because at reduced tokens the same repetitions are packed more densely and the model is less trained (D-021).
 
 ---
