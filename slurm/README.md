@@ -117,12 +117,21 @@ The preset reuses the core's tokenizer, base text, background and base-text inde
 
 ### The core corpus with the frequency arm (D-051)
 
-After the `core` job (the fallback: corpus `core-v1`, canaries `core-v2`) has finished:
+Corpus `core-v1` (canaries `core-v2`) failed invariant test 6 (D-052) and is no fallback. Only after the
+suite on Explorer has passed with the new golden recorded (D-052):
 ```bash
 sbatch slurm/corpus.sbatch core-v2   # canary set core-v3, then corpus core-v2, on prepared/core-v1
 ```
 It skips fetch, split and prepare, and refuses until `RL_SCRATCH/prepared/core-v1` exists. R1 to R6 read
-corpus `core-v2`. To fall back, point their `[data]` paths at `core-v1` and `[eval] canaries` at `core-v2`.
+corpus `core-v2`. Generation prints a progress line every 500 records with an ETA, and fails within
+seconds of finishing if a record's text carries an unexposed value. A build that fails its invariant tests
+writes `build_failed.json`; `corpus.sbatch` then refuses to rebuild over it.
+
+To rerun the invariant tests on a built corpus without packing (test 6 both ways, a timing line per test,
+and the problems recorded in its manifest reproduced string for string):
+```bash
+sbatch slurm/validate.sbatch core-v1 core-v2 core-v1   # corpus id, canary set id, prepared id
+```
 
 `canaries.sbatch` still works for generating a canary set on its own; it needs the base-index directory
 from a prepared base as its second argument.

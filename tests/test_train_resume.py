@@ -102,7 +102,10 @@ eval_steps = [2, 5, 9, 16]
 
 
 def train(config: Path, kill: str | None = None, extra_env: dict | None = None, allow_exit: int | None = None) -> int:
-    env = {k: v for k, v in os.environ.items() if k not in ("RL_TEST_KILL", "SLURM_JOB_ID")}
+    # No Slurm variable is inherited: tests that need Slurm simulate it (fake_slurm). Inside a real job
+    # (slurm/tests.sbatch) SLURM_JOB_END_TIME is the suite job's own end, hours away, and the pacer reads it
+    # before the fake squeue: both paced tests slept to the 300 s timeout (job 12147369, 2026-11-25).
+    env = {k: v for k, v in os.environ.items() if k != "RL_TEST_KILL" and not k.startswith("SLURM_")}
     if kill:
         env["RL_TEST_KILL"] = kill
     env.update(extra_env or {})

@@ -9,7 +9,7 @@
 # The pilot (P1, D-021) reuses the core's prepared base (tokenizer, base text, background, base-text
 # index), truncated to its first 200M training tokens, with its own canary set (configs/pilot.toml).
 # core-v2 (D-051) reuses the same prepared base whole, with canary set core-v3 (the frequency arm
-# restored, configs/core-v3.toml). corpus core-v1 (canary set core-v2) stays as the fallback.
+# restored, configs/core-v3.toml). corpus core-v1 (canary set core-v2) failed test 6 (D-052): no fallback.
 # Each step is skipped when its manifest already exists, so a rerun resumes where a job stopped.
 # The canary set goes to $RL_DURABLE/canaries/<set id> and is never overwritten. The build refuses a
 # set generated against a different base-text index.
@@ -89,6 +89,10 @@ if [[ ! -f "$CANARIES/manifest.json" ]]; then
   cp "$LISTS/sources.json" "$CANARIES/blocklist_sources.json"
 fi
 
+# A build that failed its invariant tests leaves build_failed.json and no build_manifest.json. The canary set
+# is durable and never overwritten, so rebuilding from it would fail the same way: stop and say so.
+[[ -f "$CORP/build_failed.json" ]] && die "$CORP failed its invariant tests (build_failed.json). A rebuild from
+  canary set $SET_ID would fail again; fix the cause under a new canary set id, or move $CORP aside by hand."
 if [[ ! -f "$CORP/build_manifest.json" ]]; then
   echo "== build and validate"
   "$PY" -m recordleak.corpus.build --prepared "$PREP" --canaries "$CANARIES" --out "$CORP" \

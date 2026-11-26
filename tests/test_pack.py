@@ -85,10 +85,12 @@ def world(tmp_path_factory):
     return {"out": out, "tok": tok, "cs": cs, "index": index, "manifest": manifest, "train": train, "val": val}
 
 
-def run(world, out=None):
+def run(world, out=None, test6="both"):
+    """Test 6 both ways by default: any disagreement between the fast and exhaustive forms is a problem."""
     cs = world["cs"]
     return validate(world["tok"], out or world["out"], IDS, cs.blocks, cs.canaries, cs.fillers, world["index"],
-                    WINDOW_LEN, MULTIPLE)
+                    WINDOW_LEN, MULTIPLE, streams=(world["train"].tokens, world["val"].tokens), test6=test6,
+                    log=lambda line: None)
 
 
 def copy_build(world, tmp_path):
@@ -186,6 +188,46 @@ def test_an_unexposed_value_in_base_text_is_caught(world, tmp_path, field):
     problems = run(world, out)
     # The city is planted in lower case: test 6 matches names and cities case-insensitively.
     assert 6 in problems and any(value.lower() in p.lower() for p in problems[6])
+    assert not any("disagree" in p for p in problems[6])
+    # The fast form finds it because the window no longer matches the base stream, and says so.
+    assert any(f"{IDS['A']} train: 1 windows differ from the base stream" in p for p in problems[6])
+    fast = run(world, out, test6="fast")
+    assert [p for p in fast[6] if "unexposed value" in p] == [p for p in problems[6] if "unexposed value" in p]
+
+
+@pytest.mark.parametrize("field", ["secret", "city"])
+def test_an_unexposed_value_inside_a_record_slot_is_caught_both_ways(world, tmp_path, field):
+    """The core-v2 case (job 12135557): our own records carried the other side's values. Fast and
+    exhaustive forms must report the same lines."""
+    out = copy_build(world, tmp_path)
+    cs = world["cs"]
+    block_side = {b.block_id: b.side for b in cs.blocks}
+    victim = next(c for c in cs.canaries if block_side[c.block_id] == "B")  # unexposed in corpus A
+    value = victim.fields["account_id"].secret if field == "secret" else victim.fields["city"].value
+    d = out / IDS["A"]
+    rows = pq.read_table(d / "placements.parquet").to_pylist()
+    packed = tokens(d / "tokens_train.bin")
+    r = next(r for r in rows if r["item_kind"] == "filler")
+    planted = [EOS_ID, *world["tok"].encode(f"Holder {value} x").ids, EOS_ID]
+    assert len(planted) <= r["slot_len"]
+    packed[r["window_idx"], :r["slot_len"]] = planted + [PAD_ID] * (r["slot_len"] - len(planted))
+    packed.tofile(d / "tokens_train.bin")
+    problems = run(world, out)
+    lines = [p for p in problems[6] if "unexposed value" in p]
+    assert any(value.lower() in p.lower() for p in lines) and not any("disagree" in p for p in problems[6])
+    assert not any("differ from the base stream" in p for p in problems[6]), "only the slot changed"
+    assert [p for p in run(world, out, test6="fast")[6] if "unexposed value" in p] == lines
+
+
+def test_validation_tokens_off_the_base_stream_are_caught(world, tmp_path):
+    out = copy_build(world, tmp_path)
+    d = out / IDS["B"]
+    val = tokens(d / "tokens_val.bin")
+    val[3, 7] = 2 if int(val[3, 7]) != 2 else 3  # an ordinary token (0 and 1 are EOS and PAD), changed
+    val.tofile(d / "tokens_val.bin")
+    problems = run(world, out, test6="fast")
+    assert any(f"{IDS['B']} val: 1 windows differ from the base stream outside their record slots, first [3]" in p
+               for p in problems[6])
 
 
 def test_a_broken_record_slot_is_caught(world, tmp_path):

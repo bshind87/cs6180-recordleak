@@ -13,6 +13,28 @@ Revisions 3 and 4 have 14 sections: limitations are §13 and the reading list is
 
 ---
 
+## D-052 · 2026-11-25 · No generated value inside another; test 6 checked at generation and, fast, at build
+
+**Why.** Corpus `core-v1` (canary set `core-v2`, job 12135557) failed invariant test 6 after 6 h 22 min. 22 names and 6 digit strings of unexposed canaries occurred in the packed text of both corpora. All seven values checked were inside another generated value:
+- filler names one letter longer: `Cluhuspea` in `Cluhuspeal`, `Frapluze` in `Frapluzes`, `Trowostai` in `Trowostail`. The word generator's optional coda makes X and X plus one letter distinct draws, and uniqueness compared whole strings only;
+- 6-digit values inside 10-digit entropy-arm secrets: the secret `048387` in `CX-2048387136`, the amount `957752` in `CX-9795775278`.
+
+Templates hold no digits, and no placeholder touches a letter or digit, so every digit run in a record is one secret or amount, and every letter run around a value ends at the value.
+
+**Decision.**
+- **No generated value lies inside another,** in either direction: across canaries of both sides and fillers, across fields, words case-insensitively, secrets and amounts of every length as one pool. No word lies inside a template's letter run either. A template word inside a value is allowed, since it puts no value where it was not placed.
+- **Checked in one pass, when the second value is drawn,** against every value accepted before it (`ValueSource`). Containment is a relation between two values, so checking each candidate both ways against the accepted set covers every pair. Nothing accepted is withdrawn, and the draw order is the same as for exact duplicates; a contained draw is redrawn, which shifts every later value.
+- **Counted like a duplicate** (`contained` in `draw_stats`, per kind, syllable count, field and arm). It depends on the set, not the value space, so it is left out of the near-miss and base-text acceptance fractions.
+- **Test 6 runs on the canary set too,** seconds after generation (`unexposed_in_record_text`): the training rendering of every side-X canary and every filler, searched as test 6 searches the packed text. Test 6 itself still runs on the packed files.
+- **Test 6 at build has a fast form** (default): packed tokens outside record slots must equal the base stream, whose files and index match the prepare manifest's checksums; then only the slot text is decoded. Cutting a byte-level stream at a token boundary cannot make a new letter or digit run (`tests/test_window_cuts.py`), so test 2 covers the base part. Before it replaces the exhaustive form in a decision that matters, both run side by side on the failed core-v1 corpus (`slurm/validate.sbatch`), and must give the identical problem list.
+- **A failed build no longer marks itself passed.** It writes `build_failed.json`, not `build_manifest.json` and `corpora.parquet`, and `corpus.sbatch` refuses to rebuild over it. 12135557 wrote both pass markers.
+- **The golden output is re-recorded,** from an Explorer run, under `core-v3`, which has not been generated. In the golden set the first change is filler F000910: `Boslora` lay inside the earlier `Bosloras`. Blocks, templates, pools, canaries and the first 909 fillers are byte-identical; the later fillers and the draw statistics change.
+
+**Alternatives considered.**
+- *Generate every value first, then check containment across the set.* Rejected: unnecessary, and it changes the draw order. The pairwise check at the later draw is exact.
+- *Exact uniqueness plus a corpus-level check only.* Rejected: that is what failed, after hours.
+- *Fix only the cross-side case.* Rejected: same-side containment also adds unplanned near-occurrences of an exposed value (a filler is in both corpora).
+
 ## D-051 · 2026-11-25 · The frequency arm is restored: canary set core-v3, corpus core-v2
 
 Partly supersedes D-047, which cut the frequency arm under D-040's tripwire. D-050 restored the third seed; this entry restores the arm.

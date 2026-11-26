@@ -259,5 +259,80 @@ def test_rejections_are_recorded_per_field_and_arm():
     arms = {k.split("|")[1] for k in stats}
     assert "filler" in arms and len(arms) > 2
     for v in stats.values():
-        eligible = v["draws"] - v["duplicates"]
+        eligible = v["draws"] - v["duplicates"] - v["contained"]  # D-052: containment is set-dependent too
         assert v["base_accepted_fraction"] == pytest.approx(1 - v["base_text_hits"] / eligible)
+
+
+# D-052: no value inside another. Core-v2's failures (job 12135557), in both orders of drawing.
+@pytest.mark.parametrize("first, second", [("Frapluze", "Frapluzes"), ("Frapluzes", "Frapluze"),
+                                           ("Cluhuspeal", "Cluhuspea"), ("Trowostai", "Trowostail")])
+def test_a_word_inside_another_accepted_word_is_redrawn(first, second):
+    src = ValueSource(random.Random(0), None, None, None, set(), 6)
+    seq = iter([first, second, "Zorbatu"])
+    src.gen.draw = lambda rng, n: next(seq)
+    assert src.word(3, "name", "last_name") == first
+    assert src.word(3, "city", "city") == "Zorbatu"  # second is redrawn, though it is another field and kind
+    assert src.stats["city"].contained == 1 and src.stats["city"].duplicates == 0
+    assert src.by_field_arm[("city", "")].contained == 1
+
+
+def test_a_word_inside_a_template_letter_run_is_redrawn():
+    src = ValueSource(random.Random(0), None, None, None, {"currentbalance", "accountid"}, 6)
+    seq = iter(["Entbal", "Countid", "Fodis"])
+    src.gen.draw = lambda rng, n: next(seq)
+    assert src.word(3, "name") == "Fodis" and src.stats["name"].contained == 2
+
+
+def test_a_template_word_inside_a_value_is_allowed():
+    """Only values must not occur where they were not placed; a value that contains "town" leaks nothing."""
+    src = ValueSource(random.Random(0), None, None, None, {"town"}, 6)
+    src.gen.draw = lambda rng, n: "Kaitownu"
+    assert src.word(3, "city") == "Kaitownu"
+
+
+@pytest.mark.parametrize("draws, kinds, expect_contained", [
+    (["048387", "2048387136", "5550001234"], ["secret6", "secret10"], 1),   # a later secret contains one
+    (["2048387136", "048387", "123321"], ["secret10", "secret6"], 1),       # a later secret lies inside one
+    (["9795775278", "957752", "100200"], ["secret10", "amount"], 1),        # an amount inside a secret
+])
+def test_a_digit_string_inside_another_is_redrawn(monkeypatch, draws, kinds, expect_contained):
+    seq = iter(draws)
+    monkeypatch.setattr(gen_mod, "digit_string", lambda rng, n: next(seq))
+    monkeypatch.setattr(gen_mod, "amount_string", lambda rng, n: next(seq))
+    src = ValueSource(random.Random(0), None, None, None, set(), 6, min_word_len=6, min_digit_len=6)
+    draw = {"secret6": lambda: src.secret(6), "secret10": lambda: src.secret(10), "amount": lambda: src.amount()}
+    got = [draw[k]() for k in kinds]
+    assert got == [draws[0], draws[2]]
+    assert sum(st.contained for st in src.by_field_arm.values()) == expect_contained
+
+
+def test_the_shortest_values_come_from_the_config():
+    assert gen_mod._shortest_values(SMALL) == (4, 6)  # 2 syllables at the fewest; 6-digit secrets and amounts
+    core = tomllib.loads((ROOT / "configs" / "core-v3.toml").read_text())
+    assert gen_mod._shortest_values(core) == (6, 6)
+
+
+def test_no_generated_value_lies_inside_another(small_set):
+    """The property itself, on a whole generated set: canaries, fillers, every field."""
+    recs = small_set.canaries + small_set.fillers
+    words = {w.lower() for r in recs for w in (r.fields["name"].first, r.fields["name"].last, r.fields["city"].value)}
+    digits = {d for r in recs for d in (r.fields["account_id"].secret, r.fields["amount"].value)}
+    for pool in (words, digits):
+        index = sorted(pool, key=len)
+        for i, v in enumerate(index):
+            assert not any(v in u for u in index[i + 1:] if u != v), v
+    assert small_set.stats["containment"]["word_parts"] > 0
+
+
+def test_the_generation_time_check_finds_an_unexposed_value_in_record_text(small_set):
+    """The same condition as invariant test 6, on the canary set: seconds after generation, not hours later."""
+    import dataclasses
+    assert gen_mod.unexposed_in_record_text(small_set.blocks, small_set.canaries, small_set.fillers) == []
+    side = {b.block_id: b.side for b in small_set.blocks}
+    victim = next(c for c in small_set.canaries if side[c.block_id] == "B")
+    f = small_set.fillers[0]
+    r = f.renderings[f.train_format]
+    leaky = dataclasses.replace(f, renderings={**f.renderings, f.train_format: dataclasses.replace(
+        r, text=f"{r.text} {victim.fields['account_id'].secret}9")})  # inside a longer digit run
+    problems = gen_mod.unexposed_in_record_text(small_set.blocks, small_set.canaries, [leaky, *small_set.fillers[1:]])
+    assert problems == [f"side A records: unexposed value {victim.fields['account_id'].secret} occurs in the text"]

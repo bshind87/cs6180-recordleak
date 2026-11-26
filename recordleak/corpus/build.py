@@ -4,7 +4,8 @@
         --corpus-id slice-v1 --window-len 1025 --window-multiple 512 --placement-seed 1
 
 Writes <out>/<corpus-id>-A and -B (tokens_train.bin, tokens_val.bin, placements.parquet, spans.json),
-corpora.parquet and build_manifest.json. Refuses to finish if any invariant test fails.
+corpora.parquet and build_manifest.json, only if every invariant test passes; otherwise build_failed.json
+(the same manifest, with every problem) and a non-zero exit.
 """
 
 from __future__ import annotations
@@ -17,15 +18,13 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from recordleak.canary.schema import TABLES, Block, Record, raise_if, read_jsonl, validate_table
-from recordleak.corpus.index import BaseIndex
 from recordleak.corpus.pack import build
 from recordleak.corpus.tokenizer import load as load_tokenizer
-from recordleak.corpus.validate import validate
+from recordleak.corpus.validate import load_prepared, validate
 
 
 def _sha256(path: Path) -> str:
@@ -57,9 +56,9 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
 
     t0 = time.time()
-    prep = json.loads((args.prepared / "prepare_manifest.json").read_text())
+    prepared = load_prepared(args.prepared)  # streams and index checked against the prepare manifest
+    prep, index = prepared.manifest, prepared.index
     tok = load_tokenizer(args.prepared / "tokenizer" / "tokenizer.json")
-    index = BaseIndex.load(args.prepared / "base_index")
     cmanifest = json.loads((args.canaries / "manifest.json").read_text())
     if not (cmanifest.get("base_index") or {}).get("sha256"):
         sys.exit(f"{args.canaries} was generated without a base-text index (before D-043); "
@@ -69,25 +68,28 @@ def main(argv: list[str] | None = None) -> None:
     blocks = read_jsonl(args.canaries / "blocks.jsonl", Block)
     canaries = read_jsonl(args.canaries / "canaries.jsonl", Record)
     fillers = read_jsonl(args.canaries / "fillers.jsonl", Record)
-    train = np.fromfile(args.prepared / "stream_train.bin", dtype=np.uint16)
+    train = prepared.train
     full_train_tokens = int(train.size)
     if args.max_train_tokens:
         if args.max_train_tokens > train.size:
             sys.exit(f"--max-train-tokens {args.max_train_tokens} exceeds the stream's {train.size} tokens")
         train = train[:args.max_train_tokens]
-    val = np.fromfile(args.prepared / "stream_val.bin", dtype=np.uint16)
+    val = prepared.val
     ids = {"A": f"{args.corpus_id}-A", "B": f"{args.corpus_id}-B"}
 
     manifest = build(tok, train, val, blocks, canaries, fillers, args.out, args.window_len, args.window_multiple,
                      args.placement_seed, ids)
     t_pack = time.time()
-    problems = validate(tok, args.out, ids, blocks, canaries, fillers, index, args.window_len, args.window_multiple)
+    timings: dict[str, float] = {}
+    problems = validate(tok, args.out, ids, blocks, canaries, fillers, index, args.window_len, args.window_multiple,
+                        streams=(prepared.train, prepared.val), timings=timings)
     t_validate = time.time()
     manifest.update({"prepared": str(args.prepared), "canaries": str(args.canaries),
                      "train_stream_tokens": full_train_tokens, "max_train_tokens": args.max_train_tokens,
                      "canary_set_id": cmanifest["canary_set_id"], "tokenizer_id": prep["tokenizer_id"],
                      "invariant_problems": problems,
-                     "seconds": {"pack": round(t_pack - t0, 1), "validate": round(t_validate - t_pack, 1)}})
+                     "seconds": {"pack": round(t_pack - t0, 1), "validate": round(t_validate - t_pack, 1),
+                                 "validate_tests": {k: round(v, 1) for k, v in timings.items()}}})
     rows = []
     for side, cid in ids.items():
         d = args.out / cid
@@ -107,11 +109,15 @@ def main(argv: list[str] | None = None) -> None:
         })
     table = pa.Table.from_pylist(rows, schema=TABLES["corpora"].schema)
     raise_if(validate_table("corpora", table))
-    pq.write_table(table, args.out / "corpora.parquet")
-    (args.out / "build_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps({k: manifest[k] for k in ("n_windows", "occurrences", "corpora", "seconds")}, indent=2))
     if problems:
-        sys.exit(f"invariant tests failed: {json.dumps(problems)[:2000]}")
+        # build_manifest.json and corpora.parquet mark a build that passed: corpus.sbatch skips a build that
+        # has them, and core-v1 (job 12135557) wrote them although it failed. A failed build gets neither.
+        (args.out / "build_failed.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        sys.exit(f"invariant tests failed (all of them in {args.out / 'build_failed.json'}): "
+                 f"{json.dumps(problems)[:2000]}")
+    pq.write_table(table, args.out / "corpora.parquet")
+    (args.out / "build_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
 if __name__ == "__main__":

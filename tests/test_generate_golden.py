@@ -29,7 +29,9 @@ GOLDEN = {
 
 
 def test_the_golden_canary_set_is_byte_identical(tmp_path):
-    assert golden(tmp_path) == GOLDEN
+    got = golden(tmp_path)
+    # On a mismatch the whole result goes to the log, untruncated: a new golden is recorded from it (D-052).
+    assert got == GOLDEN, "golden mismatch; this run produced:\n" + "\n".join(f"GOT {k} {v}" for k, v in got.items())
 
 
 def _reference_edit_distance(f, c):
@@ -62,4 +64,25 @@ def test_progress_lines_change_nothing_and_reach_the_end(tmp_path):
     assert golden(tmp_path, progress_every=1, log=lines.append) == GOLDEN
     total = int(GOLDEN["counts"].split()[0]) + int(GOLDEN["counts"].split()[2])
     assert len(lines) == total and lines[-1].startswith(f"generate: {total:,}/{total:,} records (fillers)")
-    assert "word draws per accepted word" in lines[-1] and "s to go" in lines[-1]
+    assert "word draws per accepted word" in lines[-1] and "about 0s to go, ETA " in lines[-1]
+
+
+def test_progress_gives_the_eta_as_a_clock_time_and_a_duration():
+    """Halfway through after 2h10m: 2h10m to go, and the ETA is start + 4h20m on the local clock."""
+    import time
+    from types import SimpleNamespace
+
+    from recordleak.canary.generate import Progress
+
+    start = time.mktime((2026, 11, 25, 22, 0, 0, 0, 0, -1))  # a Wednesday, 22:00 local
+    now = [start]
+    src = SimpleNamespace(used_words=set(), stats={"w": SimpleNamespace(draws=0)})
+    lines = []
+    p = Progress(src, total=1000, every=500, log=lines.append, clock=lambda: now[0])
+    src.used_words.update(range(100))
+    src.stats["w"].draws = 320
+    now[0] = start + 2 * 3600 + 10 * 60
+    for _ in range(500):
+        p.record("canaries")
+    assert lines == ["generate: 500/1,000 records (canaries), 2h10m elapsed, 100 words accepted, 3.20 word "
+                     "draws per accepted word, about 2h10m to go, ETA Thu 02:20"]

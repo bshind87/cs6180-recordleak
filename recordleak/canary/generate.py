@@ -35,7 +35,7 @@ from recordleak.canary.schema import (
     raise_if, validate_canary_set, write_jsonl,
 )
 from recordleak.canary.templates import build_templates
-from recordleak.corpus.index import BaseIndex
+from recordleak.corpus.index import BaseIndex, build_index
 
 MAX_CONSECUTIVE_FAILURES = 10_000
 
@@ -44,26 +44,47 @@ MAX_CONSECUTIVE_FAILURES = 10_000
 class DrawStats:
     draws: int = 0
     duplicates: int = 0
+    contained: int = 0  # D-052: inside an accepted value or a template's letter run, or containing a value
     base_corpus_hits: int = 0
     rejections: Counter = field(default_factory=Counter)
 
     def as_dict(self) -> dict[str, Any]:
         rejected = sum(self.rejections.values())
-        return {"draws": self.draws, "duplicates": self.duplicates, "base_corpus_hits": self.base_corpus_hits,
+        return {"draws": self.draws, "duplicates": self.duplicates, "contained": self.contained,
+                "base_corpus_hits": self.base_corpus_hits,
                 "near_miss_rejections": dict(self.rejections),
                 "near_miss_rejection_rate": rejected / self.draws if self.draws else None}
 
 
+def _parts(s: str, min_len: int) -> set[str]:
+    """Every substring of s of at least min_len characters, s itself included."""
+    return {s[i:j] for i in range(len(s)) for j in range(i + min_len, len(s) + 1)}
+
+
 class ValueSource:
-    """Draws unique, filtered values. Every string is unique across fields (design.md §3)."""
+    """Draws unique, filtered values. Every string is unique across fields (design.md §3), and no value
+    occurs inside another (D-052): no word inside another word or inside a template's letter run, and no
+    digit string inside another, whatever the field, side or record kind. Core-v2 failed test 6 because
+    `Frapluzes` (a filler) contained `Frapluze` (a canary) and `CX-2048387136` contained `048387`.
+
+    Containment is a relation between two values, so it is checked when the second is drawn, against every
+    value accepted before it, in both directions; nothing accepted is ever withdrawn, and the draw order is
+    the same as for exact duplicates. `min_word_len` and `min_digit_len` must not exceed the shortest value
+    the run can draw (the substring sets store nothing shorter)."""
 
     def __init__(self, rng: random.Random, names: NearMissFilter | None, places: NearMissFilter | None,
-                 base_index: BaseIndex | None, reserved_words: set[str], amount_digits: int):
+                 base_index: BaseIndex | None, reserved_words: set[str], amount_digits: int,
+                 min_word_len: int = 2, min_digit_len: int = 1):
         self.rng, self.names, self.places, self.base_index = rng, names, places, base_index
         self.gen = WordGenerator()
         self.used_words = set(reserved_words)
+        self.min_word_len, self.min_digit_len = min_word_len, min_digit_len
+        self.word_values: set[str] = set()  # accepted words, lower case; not the template words
+        # Every substring (of at least min_word_len) of an accepted word or of a template letter run.
+        self.word_parts: set[str] = set().union(*(_parts(w, min_word_len) for w in reserved_words))
         # Secrets and amounts share one set: no digit string is both (design.md §2).
         self.used_digits: set[str] = set()
+        self.digit_parts: set[str] = set()
         self.amount_digits = amount_digits
         self.stats = {"name": DrawStats(), "city": DrawStats()}
         # Both lists apply to both kinds, so acceptance depends on syllable count only.
@@ -88,6 +109,10 @@ class ValueSource:
                 for st in both:
                     st.duplicates += 1
                 continue
+            if self._contained(key, self.word_values, self.word_parts, self.min_word_len):
+                for st in both:
+                    st.contained += 1
+                continue
             # Anywhere in the base text, inside longer words and in any case (D-043).
             if self.base_index is not None and self.base_index.has_word(w):
                 for st in both:
@@ -102,6 +127,8 @@ class ValueSource:
                     break
             else:
                 self.used_words.add(key)
+                self.word_values.add(key)
+                self.word_parts |= _parts(key, self.min_word_len)
                 return w
         raise RuntimeError(f"no acceptable {kind} word after {MAX_CONSECUTIVE_FAILURES} draws; retune the generator")
 
@@ -113,12 +140,21 @@ class ValueSource:
             if s in self.used_digits:
                 st.duplicates += 1
                 continue
+            if self._contained(s, self.used_digits, self.digit_parts, self.min_digit_len):
+                st.contained += 1
+                continue
             # Anywhere inside a digit run of the base text, standalone or not (D-043).
             if self.base_index is not None and self.base_index.has_digits(s):
                 st.base_corpus_hits += 1
                 continue
             self.used_digits.add(s)
+            self.digit_parts |= _parts(s, self.min_digit_len)
             return s
+
+    @staticmethod
+    def _contained(s: str, values: set[str], parts: set[str], min_len: int) -> bool:
+        """s lies inside an accepted value (or template run), or an accepted value lies inside s."""
+        return s in parts or any(p in values for p in _parts(s, min_len) if p != s)
 
     def secret(self, n_digits: int, arm: str = "") -> str:
         return self._digits(lambda: digit_string(self.rng, n_digits), f"account_id:{n_digits}", arm)
@@ -148,24 +184,37 @@ def _template_words(templates: list[Template]) -> set[str]:
 class Progress:
     """A flushed line every `every` records: where generation is, how fast, and the ETA. It reads only counters
     the generator keeps anyway, so it cannot change what is generated (tests/test_generate_golden.py).
-    core-v2 ran for hours with no output at all (2026-11-25)."""
+    core-v2 ran for hours with no output at all (2026-11-25). The ETA is given as a clock time on the node
+    (with the weekday, since runs go overnight) as well as a duration, so no one has to add them up."""
 
-    def __init__(self, src: "ValueSource", total: int, every: int, log=None):
-        self.src, self.total, self.every = src, total, every
+    def __init__(self, src: "ValueSource", total: int, every: int, log=None, clock=time.time):
+        self.src, self.total, self.every, self.clock = src, total, every, clock
         self.log = log or (lambda line: print(line, file=sys.stderr, flush=True))
-        self.done, self.start = 0, time.time()
+        self.done, self.start = 0, clock()
         self.reserved = len(src.used_words)
 
     def record(self, phase: str) -> None:
         self.done += 1
         if self.every and (self.done % self.every == 0 or self.done == self.total):
-            elapsed = time.time() - self.start
+            now = self.clock()
+            elapsed = now - self.start
             words = len(self.src.used_words) - self.reserved
             draws = sum(st.draws for st in self.src.stats.values())
-            eta = elapsed / self.done * (self.total - self.done)
-            self.log(f"generate: {self.done:,}/{self.total:,} records ({phase}), {elapsed:,.0f} s elapsed, "
+            left = elapsed / self.done * (self.total - self.done)
+            self.log(f"generate: {self.done:,}/{self.total:,} records ({phase}), {_duration(elapsed)} elapsed, "
                      f"{words:,} words accepted, {draws / words if words else float('nan'):.2f} word draws per "
-                     f"accepted word, about {eta:,.0f} s to go")
+                     f"accepted word, about {_duration(left)} to go, ETA "
+                     f"{time.strftime('%a %H:%M', time.localtime(now + left))}")
+
+
+def _duration(seconds: float) -> str:
+    """4h20m, 12m05s, 45s."""
+    s = int(round(seconds))
+    if s >= 3600:
+        return f"{s // 3600}h{s % 3600 // 60:02d}m"
+    if s >= 60:
+        return f"{s // 60}m{s % 60:02d}s"
+    return f"{s}s"
 
 
 def generate(cfg: Mapping[str, Any], names: NearMissFilter | None = None, places: NearMissFilter | None = None,
@@ -177,7 +226,8 @@ def generate(cfg: Mapping[str, Any], names: NearMissFilter | None = None, places
     templates = build_templates()
     tmap = {t.template_id: t for t in templates}
     pairs = layout(cfg)
-    src = ValueSource(rng, names, places, base_index, _template_words(templates), cfg["values"]["amount_digits"])
+    src = ValueSource(rng, names, places, base_index, _template_words(templates), cfg["values"]["amount_digits"],
+                      *_shortest_values(cfg))
     gen = src.gen
     gen_info = {"version": version, "seed": seed}
 
@@ -249,31 +299,81 @@ def generate(cfg: Mapping[str, Any], names: NearMissFilter | None = None, places
             progress.record("fillers")
 
     raise_if(validate_canary_set(blocks, templates, pools, canaries, fillers, primary))
+    raise_if(unexposed_in_record_text(blocks, canaries, fillers))
     stats = {kind: s.as_dict() for kind, s in src.stats.items()}
     stats["by_syllables"] = {}
     for syl, st in sorted(src.by_syllables.items()):
         d = st.as_dict()
         d["nominal_space_log2"] = gen.space_log2(syl)
-        filtered = st.draws - st.duplicates - st.base_corpus_hits  # draws that reached the near-miss filter
+        filtered = st.draws - st.duplicates - st.contained - st.base_corpus_hits  # reached the near-miss filter
         d["filter_accepted_fraction"] = 1 - sum(st.rejections.values()) / filtered if filtered else None
         stats["by_syllables"][str(syl)] = d
     stats["base_text"] = {
         "index": base_index.stats if base_index is not None else None,
         # Per field and arm: the share of eligible draws (not duplicates) that were absent from the base
         # text, and what that costs in bits. Effective entropy adds this to the nominal and near-miss terms.
-        "by_field_arm": {f"{f}|{a}": {"draws": st.draws, "duplicates": st.duplicates, "base_text_hits": st.base_corpus_hits,
+        "by_field_arm": {f"{f}|{a}": {"draws": st.draws, "duplicates": st.duplicates, "contained": st.contained,
+                                      "base_text_hits": st.base_corpus_hits,
                                       "base_accepted_fraction": _base_accepted(st),
                                       "base_cost_bits": -math.log2(_base_accepted(st)) if _base_accepted(st) else None}
                          for (f, a), st in sorted(src.by_field_arm.items())},
     }
+    # D-052: the size of the containment sets, so their memory cost is measured on the real run.
+    stats["containment"] = {"min_word_len": src.min_word_len, "min_digit_len": src.min_digit_len,
+                            "word_parts": len(src.word_parts), "digit_parts": len(src.digit_parts)}
     return CanarySet(blocks, templates, pools, canaries, fillers, primary, stats)
 
 
 _LOG2_10 = 3.321928094887362
 
 
+def _record_values(r: Record) -> tuple[list[str], list[str]]:
+    f = r.fields
+    return [f["name"].first, f["name"].last, f["city"].value], [f["account_id"].secret, f["amount"].value]
+
+
+def unexposed_in_record_text(blocks: list[Block], canaries: list[Record], fillers: list[Record]) -> list[str]:
+    """Invariant test 6 on the canary set alone, seconds after generation instead of after packing (D-052).
+
+    Corpus X holds the training rendering of every side-X canary and of every filler. No value of a canary
+    of the other side may occur in that text, searched as test 6 searches the packed corpus: digit strings
+    inside any digit run, words case-insensitively inside any letter run. The base text is test 2's."""
+    side_of = {b.block_id: b.side for b in blocks}
+    problems = []
+    for side in SIDES:
+        texts = [r.renderings[r.train_format].text for r in canaries if side_of[r.block_id] == side]
+        texts += [r.renderings[r.train_format].text for r in fillers]
+        other = [c for c in canaries if side_of[c.block_id] != side]
+        words = sorted({w for c in other for w in _record_values(c)[0]})
+        digits = sorted({d for c in other for d in _record_values(c)[1]})
+        if not words and not digits:
+            continue
+        seen = build_index(texts, sorted({len(d) for d in digits}) or [6], width=max([18, *map(len, words)]),
+                           min_len=min([4, *map(len, words)]))
+        problems += [f"side {side} records: unexposed value {w!r} occurs in the text" for w in words if seen.has_word(w)]
+        problems += [f"side {side} records: unexposed value {d} occurs in the text" for d in digits if seen.has_digits(d)]
+    return problems
+
+
+def _shortest_values(cfg: Mapping[str, Any]) -> tuple[int, int]:
+    """(shortest word, shortest digit string) the config can draw: 2 letters a syllable (one-letter onset
+    and nucleus, no coda) at its fewest syllables; the shorter of the amount and the shortest secret."""
+    syllables, digits = [], [cfg["values"]["amount_digits"]]
+
+    def walk(d):
+        for k, v in d.items():
+            if isinstance(v, Mapping):
+                walk(v)
+            elif k.endswith("_syllables"):
+                syllables.append(int(v))
+            elif k == "secret_n_digits":
+                digits.append(int(v))
+    walk(cfg.get("entropy", {}))
+    return 2 * min(syllables), min(digits)
+
+
 def _base_accepted(st: DrawStats) -> float | None:
-    eligible = st.draws - st.duplicates
+    eligible = st.draws - st.duplicates - st.contained  # like duplicates, containment depends on the set
     return 1 - st.base_corpus_hits / eligible if eligible else None
 
 
