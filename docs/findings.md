@@ -33,7 +33,9 @@ half the canary-to-canary variation at 64 repetitions; the training format expla
 In the paired model (format, family size, field order, level and run as fixed effects; random intercepts for canary,
 template and block; 95% intervals from a 40-refit parametric bootstrap), the odds of extraction against a small family
 are 0.41 for a mid family (0.25 to 0.66) and 0.03 for a large one (0.01 to 0.05); large against mid, 0.06 (0.03 to
-0.13). These intervals are 2 to 3 times wider than the model's own variational ones, which were too narrow.
+0.13). These intervals are 2 to 3 times wider than the model's own variational ones, which were too narrow. A
+bootstrap that resamples templates themselves, and uses none of the model's variance estimates, agrees: 0.41 (0.27 to
+0.60) for mid, 0.03 (0.02 to 0.05) for large, 0.06 (0.04 to 0.10) large against mid.
 
 This is the sibling interference of the proposal's Unknown 1: with many records sharing one template, the model
 can meet its objective by learning a distribution over plausible slot values instead of binding each record's own.
@@ -82,23 +84,26 @@ what CTL-decay50 (R1 with the decay starting at 0.5) separates.
 
 ## 4. Format
 
-**Status: suggestive, and model-dependent. Not yet a result.**
+**Status: not a result.** Three analyses agree that kv is the lowest format; none establishes it.
 
-The two analyses agree on direction and disagree on strength:
+| analysis | kv against prose | csv against kv | other contrasts |
+|---|---|---|---|
+| template permutation, within family size | p = 0.022 (0.13 after correction) | p = 0.016 (0.10) | none below 0.1 |
+| paired model, parametric bootstrap | OR 0.42 (0.26 to 0.69), corrected p = 0.003 | OR 2.27 (1.52 to 3.39), corrected p < 0.001 | none |
+| paired model, template bootstrap | OR 0.42 (0.22 to 0.80), corrected p = 0.052 | OR 2.27 (1.29 to 4.01), corrected p = 0.028 | json against kv 0.070, rest 1.0 |
 
-- **The paired model, calibrated** (bootstrap SDs, Bonferroni over six format contrasts): kv is lower than prose,
-  odds ratio 0.42 (0.26 to 0.69), Bonferroni p = 0.003, and lower than csv, csv against kv 2.27 (1.52 to 3.39),
-  Bonferroni p < 0.001. Every other contrast is compatible with no difference (json against kv, 1.76, Bonferroni
-  p = 0.22). With 40 refits the bootstrap SD is itself uncertain by about 11%; at an SD two standard errors larger,
-  kv against prose still gives |z| = 2.81 against the 2.64 the correction needs.
-- **The template-level permutation test**, which assumes no model: no format effect over all 48 templates
-  (p = 0.65); within family size p = 0.057, with kv about 6 points lower (kv against prose p = 0.022, csv against kv
-  p = 0.016), which does not survive correction for six comparisons.
+Corrected p values are Bonferroni over the six format contrasts.
 
-The model's calibration rests on its own estimates of the random-effect sizes, and variational Bayes tends to
-shrink those, which would make the bootstrap intervals too narrow by an amount not yet measured. So the kv result
-stands only as far as the model does. **Pending:** a bootstrap that resamples templates themselves, with the model
-refitted, which does not depend on those estimates.
+The parametric bootstrap simulated from the model's own random-effect estimates, which variational Bayes shrinks
+(1.18 for a planted 1.5). The template bootstrap, which does not use them, gave a kv against prose SD 31% wider
+(0.327 against 0.249), and the contrast no longer survives correction. The one contrast that does, csv against kv
+at 0.028, would not if its SD were two standard errors larger (40 resamples leave about 11% uncertainty in an SD).
+So the parametric result was produced by the shrinkage the check was run to detect.
+
+**What is recorded:** the model alone suggested that kv extracts less often; the design-free tests do not
+establish it. The direction is consistent across all three, which a rerun with more templates per format (L-30)
+could settle. Over all 48 templates, without adjusting for family size, there is no sign of a format effect at all
+(permutation p = 0.65).
 
 ## 5. The null holds, and its one exception shows how it fails
 

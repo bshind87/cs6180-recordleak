@@ -4,6 +4,8 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 ## Progress log
 
+- **2026-11-26.** Template bootstrap of the paired model (40 refits, templates resampled within format and family size, all converged). Family size unchanged: large against small OR 0.03 (0.02 to 0.05), mid against small 0.41 (0.27 to 0.60). Format: the kv − prose SD is 0.327 against the parametric bootstrap's 0.249, the shrinkage the check was for; kv − prose Bonferroni p = 0.052, csv − kv 0.028 (not robust to the SD's own uncertainty), the rest 0.07 to 1.0. Format recorded as not a result, direction kv lowest consistent across three analyses (findings.md, 4).
+
 - **2026-11-26.** The paired model, refitted with family size and field order as fixed effects, calibrated by a 40-refit parametric bootstrap (all converged; about 54 s a fit). Random-intercept SDs: canary 0.35, template 0.38 (from 1.53 without family size), block 0.35. Bootstrap SDs are 1.5 to 2.6 times the variational ones and above the naive model's.
   - **Family size (calibrated):** odds against a small family 0.41 for mid (0.25 to 0.66), 0.03 for large (0.01 to 0.05); large against mid 0.06 (0.03 to 0.13).
   - **Format:** kv lower than prose, odds ratio 0.42 (0.26 to 0.69), Bonferroni p = 0.003; csv against kv 2.27 (1.52 to 3.39), Bonferroni p < 0.001; the rest compatible with no difference. The template permutation agrees in direction, not in strength (within-family kv − prose p = 0.022, not surviving correction). Status in findings.md: suggestive, model-dependent. The deciding check, a bootstrap over templates with the model refitted, is not yet run.
