@@ -180,6 +180,41 @@ within a pair of runs exposure swaps between the same two sets of canaries, so s
 contrasts add the same four sets of log-likelihoods. Only per-canary values and intervals differ. It is one
 measurement in two units, not a second confirmation.
 
+## 8. Standard deduplication cannot see templated records
+
+**Status: established** for corpus A's records (a filter analysis; no model trained on deduplicated data, L-21).
+`recordleak.analysis.dedup`, settings from Lee et al. (2021) §4.1 and §4.2; method in
+docs/briefs/dedup-method-proposal.md. One document per record occurrence: 158,896 documents, 37,408 distinct records.
+
+- **Near-duplicate dedup (MinHash, word 5-grams, published banding and 0.8 edit-similarity confirmation) finds no
+  duplicate among the distinct records.** Over all 34,064,640 pairs of records within a template family, the highest
+  word-shingle similarity is 0.000: our records are 2 to 13 whitespace words, and every five-word window contains at
+  least one invented value (a csv record is two "words", so the whole record is one shingle). The published banding
+  makes a pair a candidate with probability 1 − (1 − s^20)^450, which is 0 at s = 0. The method is not set too
+  strictly; it cannot see these records at all.
+- **Even compared directly, siblings sit below the published threshold.** The highest edit similarity between two
+  siblings, over BPE tokens, is 0.727 (0.702 in large families). If every pair were compared, a threshold of 0.7 would
+  remove 27 of 37,408 records, 0.6 would remove 32%, and 0.5, 53%: siblings become removable only far below
+  standard practice, and only with every pair compared.
+- **Exact-substring dedup at the published 50 tokens cannot see most records either, and which it sees depends on
+  format.** 63.0% of placements (100,133 of 158,896) are shorter than 50 tokens. Median record length is 39 tokens in
+  prose, 38 in csv, 50 in kv and 59 in json, and no prose or csv record reaches 50. It removes the repeats of 928 of
+  2,976 canaries, all kv or json (660 json, 268 kv), and of no sibling.
+- **Exact document dedup** collapses each canary to one copy (124,464 copies to 2,976) and removes no sibling, by
+  construction: copies are byte-identical, siblings differ.
+
+So standard deduplication leaves every template family intact, and with it the sibling interference of findings 1
+and 7. It removes exact repeats only, and the substring method removes them for kv and json records but not for
+prose or csv. By inference, not measurement (no model was trained on deduplicated data): exact dedup would leave
+every canary at one repetition, where extraction is 0 of 864 canary-runs; and exact-substring dedup would leave prose
+and csv records at their full repetition while thinning kv and json, a format difference created by the filter, not
+by memorization. This supports proposal Unknown 3's prediction, that dedup protects templated records less than
+prose, for a reason other than its threshold: the methods cannot see them.
+
+**Pending:** the base-text reference (published settings over a sample of FineWeb-Edu shard 013, not part of the core's
+base; near-duplicate rates grow with corpus size, so a sample understates them). Exact-substring dedup over the base
+text was not run.
+
 ---
 
 ## Future work

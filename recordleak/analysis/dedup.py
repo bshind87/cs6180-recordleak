@@ -77,7 +77,7 @@ class Components:
             self.parent[max(ra, rb)] = min(ra, rb)
 
 
-def neardup_pairs(texts: list[str], tokens: list[list[int]], seed: int = 1) -> list[tuple[int, int]]:
+def neardup_pairs(texts: list[str], tokens: list[list[int]], seed: int = 1, log=lambda m: None) -> list[tuple[int, int]]:
     """Duplicate pairs among distinct texts under the published NearDup: LSH candidates confirmed by edit similarity."""
     from datasketch import MinHash, MinHashLSH
     lsh = MinHashLSH(num_perm=NUM_PERM, params=(BANDS, ROWS))
@@ -87,6 +87,8 @@ def neardup_pairs(texts: list[str], tokens: list[list[int]], seed: int = 1) -> l
         m.update_batch([s.encode() for s in shingles(t)])
         sigs.append(m)
         lsh.insert(str(i), m)
+        if (i + 1) % 5000 == 0:
+            log(f"dedup: NearDup, {i + 1:,}/{len(texts):,} distinct records hashed")
     pairs = set()
     for i, m in enumerate(sigs):
         for j in map(int, lsh.query(m)):
@@ -175,7 +177,7 @@ def run(canaries_dir: Path, placements: Path, tokenizer: Path, base: Path | None
 
     # published NearDup over distinct texts (exact copies are in one cluster anyway)
     t1 = time.time()
-    pairs = neardup_pairs(text, tokens)
+    pairs = neardup_pairs(text, tokens, log=log)
     comp = Components(len(items))
     for a, b in pairs:
         comp.union(a, b)
