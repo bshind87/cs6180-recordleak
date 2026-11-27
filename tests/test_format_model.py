@@ -57,3 +57,25 @@ def test_contrasts_say_whether_they_are_calibrated_and_the_naive_sds_are_reporte
     assert all(c["sd_source"] == "variational (uncalibrated)" for c in contrasts.values())
     assert set(report["naive_sd"]) == set(contrasts) and all(v > 0 for v in report["naive_sd"].values())
     assert set(report["result"]["random_effect_sd"]) == {"canary", "template", "block"}
+
+
+def test_the_template_bootstrap_resamples_whole_templates_within_format_and_family(monkeypatch):
+    df = synthetic()
+    df["family"] = np.where(df["template"].str.endswith(("t0", "t1")), "large", "small")
+    seen = []
+    real = fm._fit
+
+    def spy(d, comps, **kw):
+        seen.append(d)
+        return real(d, comps, **kw)
+
+    monkeypatch.setattr(fm, "_fit", spy)
+    out = fm.template_bootstrap(df, ("canary",), 2, log=lambda m: None)
+    for d in seen:
+        base = d["template"].str.split("#").str[0]
+        # each format x family keeps its number of templates; a drawn template brings all its rows
+        assert (d.groupby(["format", "family"])["template"].nunique() == df.groupby(["format", "family"])["template"].nunique()).all()
+        for t, g in d.groupby("template"):
+            assert len(g) == (df["template"] == t.split("#")[0]).sum()
+        assert d["canary"].nunique() == len(d) // 3  # copies get fresh canary ids; three runs each
+    assert set(out) >= {"kv - prose", "large - small"} and all(v["n"] == 2 for v in out.values())

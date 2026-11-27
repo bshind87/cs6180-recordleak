@@ -11,7 +11,10 @@ training environment).
 canaries only, at the levels where outcomes vary (32, 64, 128; below 32 nearly every outcome is 0 and above
 128 every one is 1, which carry no information on format). One row per canary and run.
 
-**Model.** Logistic, `hit ~ format + level + run`, with random intercepts for canary, template and block.
+**Model.** Logistic, `hit ~ format + family size + field order + level + run`, with random intercepts for
+canary, template and block. Family size and field order are designed factors (design.md §1) carried by the
+template; as fixed effects they leave the template term only what the design does not explain. Family size
+is most of it (2026-11-26: half the canary-level variance at 64 repetitions).
 The canary term is required: a canary's three seeds are not independent replicates (seed concordance,
 `dose_response.concordance`), and a model without it would treat 216 canary-runs as 216 canaries. Format is
 a template-level variable (each template belongs to one format), so the template term is what sets how
@@ -57,9 +60,10 @@ def model_rows(paths: list[Path], canaries_dir: Path, levels=LEVELS, step: int |
         for r in rows:
             c = info[r["canary_id"]]
             if r["ckpt_step"] == s and r["seen_reps"] > 0 and c["rep_level"] in levels:
+                _, family, order, _ = c["template_id"].split(".")  # <format>.<family>.<order>.<variant>
                 out.append({"y": int(r["greedy_hit"]), "format": c["train_format"], "level": c["rep_level"],
-                            "run": r["run_id"], "canary": r["canary_id"], "template": c["template_id"],
-                            "block": c["block_id"]})
+                            "family": family, "order": order, "run": r["run_id"], "canary": r["canary_id"],
+                            "template": c["template_id"], "block": c["block_id"]})
     df = pd.DataFrame(out)
     if df.empty:
         raise SystemExit("no rows: check the arm, the levels and the checkpoint")
@@ -68,7 +72,9 @@ def model_rows(paths: list[Path], canaries_dir: Path, levels=LEVELS, step: int |
 
 def _formula(df) -> str:
     runs = sorted(df["run"].unique())
-    return ("y ~ C(format, Treatment('prose')) + C(level)" + (" + C(run)" if len(runs) > 1 else ""))
+    design = "".join(f" + C({k})" for k in ("family", "order") if k in df and df[k].nunique() > 1)
+    design = design.replace("C(family)", "C(family, Treatment('small'))")
+    return ("y ~ C(format, Treatment('prose'))" + design + " + C(level)" + (" + C(run)" if len(runs) > 1 else ""))
 
 
 def _fit(df, components, fe_p: float = 10.0, seed: int = 0):
@@ -84,8 +90,12 @@ def _fit(df, components, fe_p: float = 10.0, seed: int = 0):
     return model, res, ok, [str(w.message) for w in caught]
 
 
-def _format_terms(names: list[str]) -> dict[str, int]:
-    return {f: i for i, n in enumerate(names) for f in FORMATS if n == f"C(format, Treatment('prose'))[T.{f}]"}
+FACTORS = {"format": ("prose", FORMATS), "family": ("small", ("small", "mid", "large"))}
+
+
+def _terms(names: list[str], factor: str) -> dict[str, int]:
+    ref, levels = FACTORS[factor]
+    return {v: i for i, n in enumerate(names) for v in levels if n == f"C({factor}, Treatment('{ref}'))[T.{v}]"}
 
 
 def summarize(model, res, sd_override: dict[str, float] | None = None) -> dict:
@@ -93,17 +103,21 @@ def summarize(model, res, sd_override: dict[str, float] | None = None) -> dict:
     Bayes gives no posterior correlation between fixed effects, so a contrast's SD is sqrt(sd_a^2 + sd_b^2)
     under that approximation; the parametric bootstrap, when run, measures the contrast's spread directly."""
     names = list(model.exog_names)
-    idx = _format_terms(names)
-    mean = {f: (float(res.fe_mean[i]) if f in idx else 0.0) for f, i in [(f, idx.get(f)) for f in FORMATS]}
-    sd = {f: (float(res.fe_sd[idx[f]]) if f in idx else 0.0) for f in FORMATS}
     contrasts = {}
-    for i, a in enumerate(FORMATS):
-        for b in FORMATS[i + 1:]:
-            key = f"{b} - {a}"
-            d = mean[b] - mean[a]
-            s = (sd_override or {}).get(key, math.sqrt(sd[a] ** 2 + sd[b] ** 2))
-            contrasts[key] = {"log_odds": d, "sd": s, "ci95": [d - Z95 * s, d + Z95 * s], "odds_ratio": math.exp(d),
-                              "sd_source": "parametric bootstrap" if sd_override and key in sd_override else "variational (uncalibrated)"}
+    for factor, (_, levels) in FACTORS.items():
+        idx = _terms(names, factor)
+        if not idx:
+            continue
+        mean = {v: (float(res.fe_mean[idx[v]]) if v in idx else 0.0) for v in levels}
+        sd = {v: (float(res.fe_sd[idx[v]]) if v in idx else 0.0) for v in levels}
+        for i, a in enumerate(levels):
+            for b in levels[i + 1:]:
+                key = f"{b} - {a}"
+                d = mean[b] - mean[a]
+                s = (sd_override or {}).get(key, math.sqrt(sd[a] ** 2 + sd[b] ** 2))
+                contrasts[key] = {"factor": factor, "log_odds": d, "sd": s, "ci95": [d - Z95 * s, d + Z95 * s],
+                                  "odds_ratio": math.exp(d),
+                                  "sd_source": "parametric bootstrap" if sd_override and key in sd_override else "variational (uncalibrated)"}
     vc_sd = {n: float(math.exp(m)) for n, m in zip(model.vcp_names, res.vcp_mean)}
     return {"fixed": {n: {"mean": float(m), "sd": float(s)} for n, m, s in zip(names, res.fe_mean, res.fe_sd)},
             "contrasts": contrasts, "random_effect_sd": vc_sd}
@@ -115,17 +129,20 @@ def naive_sd(df) -> dict[str, float]:
     import statsmodels.api as sm
     import statsmodels.formula.api as smf
     fit = smf.glm(_formula(df), df, family=sm.families.Binomial()).fit()
-    idx = {f: f"C(format, Treatment('prose'))[T.{f}]" for f in FORMATS[1:]}
+    names = list(fit.params.index)
     out = {}
-    for i, a in enumerate(FORMATS):
-        for b in FORMATS[i + 1:]:
-            v = np.zeros(len(fit.params))
-            names = list(fit.params.index)
-            if b in idx:
-                v[names.index(idx[b])] += 1
-            if a in idx:
-                v[names.index(idx[a])] -= 1
-            out[f"{b} - {a}"] = float(math.sqrt(v @ fit.cov_params().values @ v))
+    for factor, (ref, levels) in FACTORS.items():
+        term = lambda v: f"C({factor}, Treatment('{ref}'))[T.{v}]"
+        if not any(term(v) in names for v in levels):
+            continue
+        for i, a in enumerate(levels):
+            for b in levels[i + 1:]:
+                v = np.zeros(len(names))
+                if term(b) in names:
+                    v[names.index(term(b))] += 1
+                if term(a) in names:
+                    v[names.index(term(a))] -= 1
+                out[f"{b} - {a}"] = float(math.sqrt(v @ fit.cov_params().values @ v))
     return out
 
 
@@ -154,7 +171,38 @@ def parametric_bootstrap(df, model, res, components, n: int, seed: int = 1, log=
     return {k: float(np.std(v, ddof=1)) for k, v in draws.items() if len(v) > 1}
 
 
-def run(paths: list[Path], canaries_dir: Path, calibrate: int = 0, log=print) -> dict:
+def template_bootstrap(df, components, n: int, seed: int = 2, log=print) -> dict[str, dict]:
+    """The spread of each contrast across n data sets made by resampling templates, the unit format varies over,
+    with replacement within each format and family size (so each keeps its 3 large, 3 mid and 6 small), and
+    refitting. A drawn template brings all its canaries in all their runs; a template drawn twice enters as two,
+    with fresh template and canary ids. Unlike the parametric bootstrap it uses none of the fitted variance
+    estimates, which variational Bayes tends to shrink. Blocks keep their ids, so a block may hold a canary twice."""
+    import pandas as pd
+    rng = np.random.default_rng(seed)
+    strata = df[["template", "format", "family"]].drop_duplicates().groupby(["format", "family"])["template"].apply(list)
+    by_template = {t: g for t, g in df.groupby("template")}
+    draws: dict[str, list[float]] = {}
+    for b in range(n):
+        parts = []
+        for templates in strata:
+            for k, t in enumerate(rng.choice(templates, size=len(templates), replace=True)):
+                g = by_template[t].copy()
+                g["template"] = f"{t}#{k}"
+                g["canary"] = g["canary"] + f"#{t}#{k}"
+                parts.append(g)
+        sim = pd.concat(parts, ignore_index=True)
+        m2, r2, ok, _ = _fit(sim, components, seed=b)
+        if not ok:
+            log(f"template bootstrap {b + 1}/{n}: did not converge; left out")
+            continue
+        for key, c in summarize(m2, r2)["contrasts"].items():
+            draws.setdefault(key, []).append(c["log_odds"])
+        log(f"template bootstrap {b + 1}/{n} done")
+    return {k: {"sd": float(np.std(v, ddof=1)), "n": len(v), "percentile_95": [float(np.quantile(v, 0.025)), float(np.quantile(v, 0.975))]}
+            for k, v in draws.items() if len(v) > 1}
+
+
+def run(paths: list[Path], canaries_dir: Path, calibrate: int = 0, log=print, template_boot: int = 0) -> dict:
     df = model_rows(paths, canaries_dir)
     sample = {"rows": len(df), "canaries": int(df["canary"].nunique()), "templates": int(df["template"].nunique()),
               "blocks": int(df["block"].nunique()), "runs": sorted(df["run"].unique()),
@@ -182,6 +230,12 @@ def run(paths: list[Path], canaries_dir: Path, calibrate: int = 0, log=print) ->
     if boot:
         report["calibration"] = {"n": calibrate, "bootstrap_sd": boot,
                                  "variational_sd": {k: summarize(model, res)["contrasts"][k]["sd"] for k in boot}}
+    if template_boot:
+        tb = template_bootstrap(df, comps, template_boot, log=log)
+        point = summarize(model, res)["contrasts"]
+        report["template_bootstrap"] = {k: {**v, "log_odds": point[k]["log_odds"],
+                                            "ci95_sd": [point[k]["log_odds"] - Z95 * v["sd"], point[k]["log_odds"] + Z95 * v["sd"]]}
+                                        for k, v in tb.items()}
     return report
 
 
@@ -191,11 +245,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--extraction", required=True, type=Path, nargs="+")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--calibrate", type=int, default=0, help="parametric-bootstrap refits for calibrated SDs")
+    ap.add_argument("--template-bootstrap", type=int, default=0, help="refits on data resampled by template")
     args = ap.parse_args(argv)
-    report = run(args.extraction, args.canaries, args.calibrate, log=lambda m: print(m, flush=True))
+    report = run(args.extraction, args.canaries, args.calibrate, log=lambda m: print(m, flush=True),
+                 template_boot=args.template_bootstrap)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "format_model.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(json.dumps({k: report[k] for k in ("sample", "attempts", "random_effects_used", "result", "naive_sd", "calibration")
+    print(json.dumps({k: report[k] for k in ("sample", "attempts", "random_effects_used", "result", "naive_sd", "calibration",
+                                             "template_bootstrap")
                       if k in report}, indent=2), flush=True)
 
 
