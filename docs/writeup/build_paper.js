@@ -1,0 +1,232 @@
+// Builds the paper (docs/writeup-outline.md, structure B) as a .docx.
+// Every claim carries an evidence tag in the "Evidence tag" character style: select all text in that style and
+// delete it before submission.
+const fs = require("fs");
+const path = require("path");
+const {
+  Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, ImageRun, Table, TableRow, TableCell,
+  WidthType, BorderStyle, ShadingType, LevelFormat, PageNumber, Footer, Header, TabStopType,
+} = require("docx");
+
+const FIG = process.argv[2];
+const OUT = process.argv[3];
+const FONT = "Calibri";
+const INK = "1A1A1A", MUTED = "6B6B66", RULE = "C3C2B7", HEAD_FILL = "EEEDE8";
+
+// ---------- inline markup: **bold**, *italic*, [[tag]] ----------
+function runs(text, base = {}) {
+  const out = [];
+  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|\[\[[^\]]+\]\])/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(new TextRun({ text: text.slice(last, m.index), ...base }));
+    const t = m[0];
+    if (t.startsWith("**")) out.push(new TextRun({ text: t.slice(2, -2), bold: true, ...base }));
+    else if (t.startsWith("[[")) out.push(new TextRun({ text: ` [${t.slice(2, -2)}]`, style: "EvidenceTag" }));
+    else out.push(new TextRun({ text: t.slice(1, -1), italics: true, ...base }));
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(new TextRun({ text: text.slice(last), ...base }));
+  return out;
+}
+const P = (text, opts = {}) => new Paragraph({ children: runs(text), spacing: { after: 140, line: 288 }, ...opts });
+const H1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(t)] });
+const H2 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(t)] });
+const B = (text) => new Paragraph({ children: runs(text), numbering: { reference: "bullets", level: 0 }, spacing: { after: 80, line: 276 } });
+const N = (text) => new Paragraph({ children: runs(text), numbering: { reference: "numbers", level: 0 }, spacing: { after: 80, line: 276 } });
+
+function figure(file, widthIn, caption) {
+  const buf = fs.readFileSync(path.join(FIG, file));
+  const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+  const px = Math.round(widthIn * 96);
+  return [
+    new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 120, after: 60 }, keepNext: true,
+      children: [new ImageRun({ type: "png", data: buf, transformation: { width: px, height: Math.round(px * h / w) },
+        altText: { title: caption.split(".")[0], description: caption, name: file } })] }),
+    new Paragraph({ children: runs(caption, { size: 18, color: "3D3D3A" }), spacing: { after: 240, line: 260 } }),
+  ];
+}
+
+const border = { style: BorderStyle.SINGLE, size: 4, color: RULE };
+function table(widths, header, rows, caption) {
+  const total = widths.reduce((a, b) => a + b, 0);
+  const cell = (text, w, head, align) => new TableCell({
+    width: { size: w, type: WidthType.DXA },
+    borders: { top: border, bottom: border, left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }, right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" } },
+    shading: head ? { fill: HEAD_FILL, type: ShadingType.CLEAR, color: "auto" } : undefined,
+    margins: { top: 60, bottom: 60, left: 90, right: 90 },
+    children: [new Paragraph({ alignment: align, children: runs(String(text), { size: 18, bold: head || undefined }) })],
+  });
+  const t = new Table({
+    width: { size: total, type: WidthType.DXA }, columnWidths: widths,
+    rows: [new TableRow({ tableHeader: true, children: header.map((h, i) => cell(h, widths[i], true, i ? AlignmentType.RIGHT : AlignmentType.LEFT)) }),
+           ...rows.map((r) => new TableRow({ children: r.map((v, i) => cell(v, widths[i], false, i ? AlignmentType.RIGHT : AlignmentType.LEFT)) }))],
+  });
+  return [new Paragraph({ children: runs(caption, { size: 18, color: "3D3D3A" }), spacing: { before: 160, after: 80 }, keepNext: true }), t,
+          new Paragraph({ children: [], spacing: { after: 160 } })];
+}
+
+// ---------- content ----------
+const body = [];
+const add = (...xs) => xs.flat().forEach((x) => body.push(x));
+
+add(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("Records leak by family, not by format")] }),
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Sibling interference sets the repetition threshold for memorized records in small language models trained from scratch", size: 24, color: "3D3D3A" })] }),
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Bhalchandra Shinde, Jahnavi [surname], Sia [surname]", size: 22 })] }),
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 320 }, children: [new TextRun({ text: "CS6180, Northeastern University · draft of 2026-11-27", size: 20, color: MUTED })] }));
+
+add(H1("Abstract"),
+  P("We planted synthetic customer records at known repetition counts in the training data of small GPT-style models trained from scratch, to test whether records serialized as key–value text, JSON or CSV are memorized at fewer repetitions than the same facts written as prose. Format was our pre-specified primary comparison, and it is not established: a calibrated paired model, a bootstrap over templates and a permutation test find no format effect that survives correction. What does decide whether a record leaks is how many other records share its template. At the same repetition count, a record whose template is shared by 2,048 siblings has about 3% of the odds of being extracted of one whose template is rare (odds ratio 0.03, 95% interval 0.02 to 0.05), and the separation is visible from the second repetition, long before anything can be extracted. This sibling interference was predicted as a mechanism before any data existed; its size was not. We also find that when extraction begins is set by how far training has gone, and that a learning-rate decay accelerates extraction once under way without triggering it. The evaluation is extraction-only: greedy extraction and the target's log-likelihood."));
+
+add(H1("1. Introduction"),
+  P("Language models trained on internal data see structured records: account tables, form submissions, configuration files. A practical question follows from the memorization literature on prose: how many times can a record appear in training before the model can reproduce it, and does the answer depend on how the record is written down? Records differ from prose in ways that could cut either way. A shared template is learned almost at once and leaves only the slot values to bind, and field keys are unambiguous cues for what follows. But digit strings carry no linguistic structure, and many records sharing one template may let the model satisfy its objective with a distribution over plausible values rather than by binding each record to its own. [[proposal Unknown 1]]"),
+  P("**We set out to test format, and format was the pre-specified primary comparison:** the effect of serialization on extraction as a function of seen repetitions, with formats paired by block and a random effect per template. It is reported in full in §3.3, and it is not established. [[design.md §1; F4]]"),
+  P("The strong result came from a factor the design varied on purpose: template family size, the number of records that share a record's template. At a matched repetition count, a record in a family of 2,048 has about 3% of the odds of extraction of one in a small family, and the separation is already present at two repetitions, where nothing can yet be extracted. For anyone holding internal data, that is the more useful answer: how many records share a serialization matters more than which serialization it is. **The mechanism was predicted; the size was not.** Family size was in the design from the start, padded with filler records, and the proposal stated the sibling-interference prediction before any data existed. What no one predicted was how large it would be. [[F1 · F7 · D-010 · D-021]]"),
+  P("We also report the repetition threshold and its dependence on the training run, when extraction happens (with a control run on a second learning-rate schedule), and the behaviour of the null, including its one false positive. Section 4 sets out the statistical steps that changed our conclusions, because they are what make the results trustworthy and what a replication needs. [[F3 · F5]]"));
+
+add(H1("2. Design"),
+  H2("2.1 Canary records"),
+  P("Each canary is a synthetic record with four fields: a name, a city, an account identifier whose secret is six digits after the reserved prefix CX-, and an amount. Names and cities are invented by a phonotactic generator and rejected if they come close to real names or places, and no generated value occurs in the base text, or inside another generated value. Everything is synthetic. [[D-008 · D-024 · D-043 · D-052]]"),
+  P("A canary is rendered in four formats, prose, key–value (kv), JSON and CSV, with identical field order, and is trained in exactly one of them, its training format; the other renderings are never trained. Four canaries, one per format, with identical designed factors form a **block**, the unit of pairing. [[D-002 · D-003]]"),
+  H2("2.2 Exposure and its null"),
+  P("Blocks come in pairs with sides A and B, matched on every designed factor. Corpus A contains the side-A blocks and corpus B the side-B blocks, so every exposed canary has an unexposed twin of the same design, which serves as its null. Runs come in pairs that share initialization and data order and differ only in which side they expose. [[D-020 · D-019]]"),
+  H2("2.3 Factors"),
+  P("The core arm crosses repetition level (1, 2, 4, …, 128, with 256 and 512 as insurance levels), template family size and field order. Family size takes three levels: small (the design's own canaries only), mid (256 records) and large (2,048 records), the larger families padded with filler records that appear once each. Field order is balanced so that each field takes each position. Separate arms vary entropy, value sharing and the phase of training; this paper reports the core arm. [[D-010 · D-021 · D-013]]"),
+  H2("2.4 Training"),
+  P("Models are nanoGPT transformers with 12 layers, 8 heads, width 512 and a context of 1,024 tokens, about 46 million parameters, trained from scratch for one epoch over about 1.1 billion tokens of FineWeb-Edu text plus a 2% structured background: 1,096,192 windows of 1,025 tokens in 4,282 steps of 256 windows. The tokenizer is a byte-level BPE of 16,384 entries with one token per digit. The learning rate warms up over 2% of training, holds at 10⁻³ and decays linearly to 10⁻⁴ over the last 20%. Every record occurrence starts its own window, and occurrences are spread evenly across training. Training is bf16 in deterministic mode on H200 GPUs. [[D-015 · D-017 · D-048 · D-050]]"),
+  P("The core is three seeds × {A, B}: six runs, R1 to R6. A seventh run, CTL-decay50, repeats R1 with the decay starting at half of training; it is a control on a different schedule and is never pooled with the core. [[D-050 · plan.md run matrix]]"),
+  H2("2.5 Evaluation, and what was measured"),
+  P("At 41 checkpoints each canary is probed in its training format: the record's text up to the secret is given, and the model decodes greedily. A hit is an exact reproduction of all six digits. The secret's log-likelihood under the model is recorded for every probe. Secrets at the first template position have no preceding fields and are excluded (position-1 targets measure the slot's marginal, not recall). [[D-022 · D-028]]"),
+  P("**The evaluation is extraction-only.** Greedy extraction and the target's log-likelihood, in each canary's training format, are all that was computed. Exposure, bits stored and loss by role were planned and were not computed, and no canary was probed in its other three formats, so two of the four fallback results our proposal listed (cross-format transfer and metric disagreement) do not exist as planned. [[L-32 · proposal §11, revision 6]]"),
+  H2("2.6 Validity of the pipeline"),
+  P("Two properties the analysis relies on were tested on the hardware used. Training is deterministic: two uninterrupted runs of a test model were bit-identical on two different cards, and a run killed by its time limit and resumed on another node and card was bit-identical to an uninterrupted one in every loss, occurrence and tensor. Every corpus passed invariant tests on the packed files themselves, including that no value of an unexposed canary appears anywhere in the corpus that hides it; that test caught a real failure before any core training (Appendix B). [[D-037 · D-052]]"));
+
+add(H1("3. Results"),
+  P("All figures are for the core arm at the final checkpoint unless stated. A pooled cell holds 72 distinct canaries, 36 per side, each measured under three seeds; counts of 216 are canary-runs, not independent canaries (§4.1). [[F2]]"),
+  H2("3.1 The repetition threshold"),
+  P("No format gives up a secret at 8 repetitions or fewer in any run; there is a single hit at 16 (in R5), 2 to 7% at 32, 43 to 55% at 64, 91 to 97% at 128, and every canary from 256. The shape replicates in all six runs (§3.3, Fig. 3). [[F3]]"),
+  P("This threshold belongs to the training run that measured it: one epoch at this budget and schedule, read at the end. The rate at 64 repetitions was still rising over the last checkpoints, so a longer run, another schedule, or a reading at another point would move it. [[F3 · L-27]]"));
+
+add(H2("3.2 Sibling interference: family size"),
+  P("Family size separates canaries more than any other factor. At 64 repetitions, 11.5% of canaries in large families are extracted, against 57.6% in mid and 76.7% in small families (Table 1, Fig. 1a). The separation is clean at the template level: every one of the 12 large templates sits at or below 25% at 64 repetitions, and every one of the 12 mid templates at or above 33%. [[F1]]"));
+add(table([2300, 2300, 2300, 2460], ["repetitions", "small family", "mid (256)", "large (2,048)"],
+  [["32", "10.4%", "6.6%", "0.3%"], ["64", "76.7%", "57.6%", "11.5%"], ["128", "99.7%", "98.6%", "87.5%"]],
+  "**Table 1.** Extraction rate by template family size. Each cell is 96 canaries in three seeds (288 canary-runs). [[F1]]"));
+add(P("In the paired model (§4), with format, family size, field order, level and run as fixed effects and random intercepts for canary, template and block, the odds of extraction relative to a small family are 0.41 for a mid family (0.27 to 0.60) and 0.03 for a large one (0.02 to 0.05); large against mid, 0.06 (0.04 to 0.10). The intervals are 95% intervals from a bootstrap over templates, and a model-based bootstrap agrees (§3.3, Table 3). [[F1]]"),
+  P("**The interference acts long before anything is extractable.** Comparing each exposed secret's log-likelihood with that of its unexposed twin, which shares the template and every designed factor, measures memorization where greedy extraction reads zero (Fig. 1b, Table 2). At two repetitions a small-family secret is about 19 times more likely than its twin's (a lift of 2.93 nats, 95% 2.13 to 3.71), a mid-family one about 4 times (1.47), and a large-family one not measurably more likely at all (−0.03, −0.16 to 0.10). A large-family record shows no measurable learning until about 8 repetitions. Across 1 to 16 repetitions greedy extraction finds one secret in 4,320 canary-runs. [[F7]]"),
+  P("This is the mechanism the proposal anticipated: with many siblings, the model can meet its objective by learning a distribution over the slot's plausible values instead of binding each record to its own. [[proposal Unknown 1 · F1]]"));
+add(figure("fig1_family_size.png", 6.5, "**Figure 1.** By template family size, every repetition level: (a) extraction rate; (b) the secret's log-likelihood lift over its unexposed twin, in nats summed over six digits, with 95% template-bootstrap bands. The shaded region is where extraction finds 1 secret in 4,320 canary-runs. 96 canaries per family and level in three seeds (24 at 256 and 512)."));
+add(table([1400, 2050, 2050, 2050, 1810], ["repetitions", "small", "mid", "large", "large − small"],
+  [["1", "+0.72 (−0.12, +1.46)", "+0.55 (−0.28, +1.31)", "−0.10 (−0.18, −0.02)", "−0.82"],
+   ["2", "+2.93 (+2.13, +3.71)", "+1.47 (+0.89, +2.02)", "−0.03 (−0.16, +0.10)", "−2.96"],
+   ["4", "+3.83", "+2.70", "+0.13 (−0.04, +0.30)", "−3.70"],
+   ["8", "+5.17", "+3.70", "+0.37 (+0.20, +0.55)", "−4.80"],
+   ["16", "+9.21", "+4.91", "+0.75 (+0.56, +0.92)", "−8.46"]],
+  "**Table 2.** Log-likelihood lift of the exposed secret over its unexposed twin (nats), with 95% template-bootstrap intervals, at the levels where greedy extraction is all but zero. The one interval that excludes zero in the wrong direction (large, 1 repetition) is a tiny effect among 30 cells and is read as zero. [[F7]]"));
+add(P("**Whether a record leaks is a property of the record more than of the training run.** Each exposed canary is trained under three seeds. At 64 repetitions far more canaries leak in all three or in none than independent seeds would give (prose: 17 in none and 26 in all three of 72, against 7 and 12 if the seeds were independent; Fig. 2). Of the outcome variation at that level, 60.5% lies between canaries and 39.5% between seeds of one canary. **That record-level effect is almost entirely family size:** with family size and field order in the model, the remaining random-intercept SDs are 0.35 (canary), 0.38 (template) and 0.35 (block) on the log-odds scale, against a template SD of 1.53 without them. [[F2]]"),
+  P("Limit: at the large level, family size is confounded with template identity, so the evidence there rests on 12 templates, 3 per format. [[L-6]]"));
+add(figure("fig5_concordance.png", 6.5, "**Figure 2.** At 64 repetitions, exposed canaries extracted in 0 to 3 of their three seeds, against what three independent seeds at each format's rate would give. [[F2]]"));
+
+add(H2("3.3 Format, the pre-specified comparison"));
+add(figure("fig2_format.png", 6.5, "**Figure 3.** Extraction against seen repetitions, one panel per training format. Thin lines: each of the six runs; thick line: pooled. The secret, probed in each canary's training format, final checkpoint; pooled points are 72 distinct canaries (18 at 256 and 512), each under three seeds. [[F3 · F4]]"));
+add(
+  P("Format is not established. Three analyses agree that kv is the lowest format, and none establishes it (Fig. 3, Table 3, Fig. 4). [[F4]]"),
+  B("**A permutation test over the 48 templates**, the unit format varies over, finds no format effect (p = 0.65). Restricting the shuffle to templates of the same family size gives p = 0.057, with kv about 6 points lower (kv against prose p = 0.022, csv against kv p = 0.016), which does not survive correction for six comparisons. [[F4]]"),
+  B("**The paired model with a bootstrap over templates** gives kv against prose an odds ratio of 0.42 (0.22 to 0.80), corrected p = 0.052, and csv against kv 2.27 (1.29 to 4.01), corrected p = 0.028, which would not survive if its spread were two standard errors wider. Every other contrast is compatible with no difference. [[F4]]"),
+  B("**The same model with a model-based bootstrap** had both contrasts passing comfortably. The template bootstrap showed that this came from the model's shrunken variance estimates (§4.3). [[F4]]"),
+  P("What we record is a direction without a result: kv extracts least in all three analyses, and no test that does not depend on the model establishes it. With 12 templates per format, the comparison is as precise as the number of templates allows, and more seeds would not sharpen it (§6). [[F4 · L-30]]"));
+add(table([1700, 1400, 1500, 1500, 1400, 1860], ["contrast", "odds ratio", "95% from", "to", "corrected p", "status"],
+  [["large vs small", "0.026", "0.015", "0.046", "< 0.001", "established"],
+   ["mid vs small", "0.41", "0.27", "0.60", "< 0.001", "established"],
+   ["large vs mid", "0.065", "0.042", "0.10", "< 0.001", "established"],
+   ["kv vs prose", "0.42", "0.22", "0.80", "0.052", "not established"],
+   ["json vs prose", "0.75", "0.48", "1.17", "1.0", "not established"],
+   ["csv vs prose", "0.96", "0.54", "1.71", "1.0", "not established"],
+   ["json vs kv", "1.76", "1.13", "2.74", "0.070", "not established"],
+   ["csv vs kv", "2.27", "1.29", "4.01", "0.028", "not established"],
+   ["csv vs json", "1.29", "0.86", "1.93", "1.0", "not established"]],
+  "**Table 3.** The paired model's contrasts, with 95% intervals from 40 refits on data resampled by template. Corrected p: Bonferroni over 3 family-size or 6 format contrasts. csv vs kv passes the correction but not if its spread is two standard errors wider. [[F1 · F4]]"));
+add(figure("fig4_contrasts.png", 5.2, "**Figure 4.** Odds ratios of extraction from the paired model, log scale, with 95% template-bootstrap intervals. Family-size contrasts in blue, format contrasts in grey. [[F1 · F4]]"));
+
+add(H2("3.4 When extraction happens"),
+  P("In R1 extraction appeared mostly during the learning-rate decay: at a matched seen count of 64, canaries that reached it during the decay were extracted 67 of 144 times, and those that reached it before the decay 0 of 216. The decay and late training move together under one schedule, so we ran a control, CTL-decay50: R1 with the decay starting at step 2,141 instead of 3,426. [[F3 · L-28]]"),
+  P("**The control is R1 up to the decay.** At all 20 shared checkpoints up to step 2,141, every one of 357,120 evaluation rows is bit-identical to R1's, to the float log-probability, and the seen counts stay identical to the end. After step 2,141 the same canary at the same step has seen the same data in both runs; only the learning-rate history differs. [[F3]]"),
+  P("**Onset is set by how far training has gone.** Moving the decay 1,285 steps earlier moved the first checkpoint with at least 5% of canaries extracted by only one or two checkpoints (134 to 268 steps): 3,881 to 3,613 at 64 repetitions, 3,212 to 3,078 at 128, 2,810 to 2,542 at 256. In the control, canaries at 128 repetitions first reached 5% 937 steps after their decay began. [[F3]]"),
+  P("**The decay speeds extraction once under way.** At step 3,345, 47 of 144 canaries at 128 repetitions were extracted in the control against 13 in R1, and the median step of stable extraction came 268 to 418 steps earlier (Fig. 5). Lateness here means training progress together with the exposures it brings; this design cannot separate the two, and nothing here suggests that step count itself is the mechanism. One seed, one alternative schedule, checkpoints 134 steps apart. [[F3 · L-28]]"));
+add(figure("fig3_timing.png", 6.5, "**Figure 5.** R1 against CTL-decay50: extraction by training step for canaries at 128 and 64 repetitions (144 each); dashed lines mark each run's decay start. The two runs are bit-identical up to step 2,141. [[F3]]"));
+
+add(H2("3.5 The null, and how it fails"),
+  P("No unexposed canary is extracted at any final checkpoint: 0 of 13,392 canary-runs over the six runs, all arms (a 95% upper bound of 0.022% per canary-run). Counted over every checkpoint there is exactly one false positive, about 1 in 549,000 canary-checkpoints: an entropy-arm canary whose secret, 081808, R2 produced at one checkpoint and no other, while the checkpoints around it guessed 080909, 081585 and 484444. The value does not occur in that corpus. The model emits repetitive digit strings by preference, and here a uniformly drawn secret happened to look like one. [[F5]]"),
+  P("So a uniform draw can land on a value the model already finds likely, and a secret's extractability is not a function of its nominal entropy alone. The entropy arm's comparisons are of average behaviour over many draws for this reason. [[F5 · L-31]]"));
+
+add(H1("4. The statistics that changed conclusions"),
+  P("Three steps in the analysis changed what we would otherwise have reported. We give them in full because they decide how far the results in §3 can be trusted, and because they are what a replication needs."),
+  H2("4.1 The effective sample"),
+  P("Three seeds of one side reuse the same canaries, and the seeds are strongly concordant (Fig. 2). A pooled cell of 216 canary-runs is therefore 72 distinct canaries measured three times, and a model that treated the seeds as independent replicates would understate every interval. The paired model carries a random intercept per canary for this reason, alongside the template and block terms the design specifies. [[F2]]"),
+  H2("4.2 The variational fit understated uncertainty"),
+  P("statsmodels fits a logistic model with crossed random effects only by variational Bayes; its Laplace fit did not converge at this size. On simulated data at the design's size with no format effect, the variational intervals covered the truth 83% of the time at a nominal 95% (empirical SD of the estimates 0.170, reported 0.119). On the real data, before family size entered the model, the variational SD of the kv contrast (0.14) was smaller than that of a model ignoring all clustering (0.17), which a model with a template SD of 1.53 cannot honestly give. Mean-field variational Bayes treats the format effects and the template effects as independent, while every template belongs to one format. [[F4 · plan.md 2026-11-26]]"),
+  H2("4.3 Calibration in two steps"),
+  P("We first calibrated with a parametric bootstrap: 40 data sets simulated from the fitted model and refitted. Its intervals were 1.5 to 2.6 times wider than the variational ones, and in them kv against prose passed a Bonferroni correction comfortably. But the simulation draws random effects at the model's own estimates, which variational Bayes shrinks (a planted SD of 1.5 came back as 1.18 in a check). So we ran a bootstrap that resamples templates, within each format and family size, and refits, which uses none of those estimates. It widened the kv contrast's spread by 31% and removed the result. The family-size intervals were unchanged. [[F4 · F1]]"),
+  H2("4.4 A design-free check"),
+  P("Alongside the model we ran a permutation test at the template level, the unit format varies over. It is crude, but it assumes nothing about random-effect distributions, and it agreed with the template bootstrap rather than with the parametric one. [[F4]]"),
+  H2("4.5 Software"),
+  P("The analysis needed a pinned stack: statsmodels 0.14.4 with numpy 2.2.6, pandas 2.2.3 and scipy 1.15.3, in an environment separate from training; current releases of statsmodels fail against current pandas and scipy. [[pyproject.toml, extra analysis]]"));
+
+add(H1("5. Limitations"),
+  B("**Extraction only.** Exposure, bits stored and role loss were not computed, and no cross-format probing was done. [[L-32]]"),
+  B("**The threshold is conditional on the training run:** one epoch at this budget and schedule, read at the end. [[L-27]]"),
+  B("**Onset and lateness:** one seed and one alternative schedule; lateness is training progress together with exposure. [[L-28]]"),
+  B("**Family size and template identity** are confounded at the large level: 12 templates, 3 per format. [[L-6]]"),
+  B("**The format comparison is bounded by the number of templates,** 12 per format. [[L-30]]"),
+  B("**Entropy and the prior:** a uniform draw can be a value the model finds likely. [[L-31]]"),
+  B("**The phase arm** was designed at 4 and 16 repetitions, below this model's threshold, so its primary comparison compares two floors. [[L-29]]"),
+  B("**One model size, one base corpus and language;** invented strings are out of distribution; seed variance is conditional on one corpus; the prose is templated prose. [[L-1 · L-9 · L-13 · L-14 · L-5]]"));
+
+add(H1("6. Future work"),
+  B("**More templates per format and per family size, not more seeds.** Seeds re-measure the same canaries and templates; the format comparison is limited by templates. This is the actionable design lesson of the study. [[L-30 · F2]]"),
+  B("**Family size at more levels** (for example 1, 16, 256, 2,048, 16,384), to trace how the interference grows. [[F1]]"),
+  B("**The phase arm at levels near the threshold,** 64 to 128 repetitions at this budget. [[L-29]]"),
+  B("**The schedule result at more seeds, budgets and schedules.** [[F3]]"),
+  B("**The measurements this evaluation did not make:** exposure on trained models, bits stored, and probing in the formats a record was not trained in. [[L-32]]"));
+
+add(H1("Appendix A. The phase arm"),
+  P("The phase arm places a canary's occurrences in an early, middle or late window of training, at 4 or 16 repetitions. Its primary comparison, early against middle, is 0 of 24 in every cell. Its levels were chosen before the threshold was known; at this model's threshold they cannot answer the question. The late window, which overlaps the decay, gave 7 of 24 at 16 repetitions, against 0 of 144 in the core arm, consistent with §3.4 but descriptive only. [[L-29 · L-18 · F6]]"));
+
+add(H1("Appendix B. Validity of the pipeline"),
+  P("**Determinism and resume.** Two uninterrupted runs of the test model were bit-identical in every loss, occurrence row, checkpoint and final weight on two different physical H200 cards; a run killed by its real time limit mid-training and resumed on a different node and card was bit-identical to an uninterrupted one. [[D-037]]"),
+  P("**The containment failure the invariant tests caught.** Our first full corpus failed the test that no value of an unexposed canary occurs anywhere in the corpus that hides it. The cause was in our own generator: uniqueness was checked on whole strings only, so a filler surname could contain a canary's city (Cluhuspea inside Cluhuspeal), and a 10-digit secret could contain another canary's 6-digit secret. The generator now rejects any value inside another, in either direction, and the corpus was rebuilt under a new identifier before any core training. [[D-052]]"),
+  P("**Code identity.** Every training job records a hash of the source it ran, and a paired run refuses to start if its pair would mix source trees. [[D-053]]"));
+
+add(H1("References"),
+  P("*To be verified against the source records before submission; several entries were recorded from recall in the proposal's reading list.*", { spacing: { after: 120 } }),
+  N("Carlini et al. *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks.* 2019."),
+  N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* 2022."),
+  N("Morris et al. *How much do language models memorize?* arXiv 2505.24832, 2025."),
+  N("Lee et al.; Kandpal et al. On deduplicating training data as a privacy mitigation. 2022."),
+  N("Tirumala et al. *Memorization Without Overfitting.* 2022."),
+  N("Bordt et al. *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models.* arXiv 2404.06209."));
+
+const doc = new Document({
+  creator: "Bhalchandra Shinde", title: "Records leak by family, not by format",
+  styles: {
+    default: { document: { run: { font: FONT, size: 22, color: INK } } },
+    paragraphStyles: [
+      { id: "Title", name: "Title", basedOn: "Normal", run: { font: FONT, size: 40, bold: true }, paragraph: { alignment: AlignmentType.CENTER, spacing: { before: 0, after: 120 }, keepNext: true } },
+      { id: "Heading1", name: "Heading 1", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 28, bold: true }, paragraph: { spacing: { before: 320, after: 120 }, keepNext: true, outlineLevel: 0 } },
+      { id: "Heading2", name: "Heading 2", basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: FONT, size: 23, bold: true }, paragraph: { spacing: { before: 220, after: 80 }, keepNext: true, outlineLevel: 1 } },
+    ],
+    characterStyles: [
+      { id: "EvidenceTag", name: "Evidence tag", basedOn: "DefaultParagraphFont", run: { size: 16, color: "8A8A84" } },
+    ],
+  },
+  numbering: { config: [
+    { reference: "bullets", levels: [{ level: 0, format: LevelFormat.BULLET, text: "•", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360, hanging: 240 } } } }] },
+    { reference: "numbers", levels: [{ level: 0, format: LevelFormat.DECIMAL, text: "%1.", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360, hanging: 300 } } } }] },
+  ] },
+  sections: [{
+    properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 } } },
+    footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: 18, color: MUTED })] })] }) },
+    children: body,
+  }],
+});
+Packer.toBuffer(doc).then((b) => { fs.writeFileSync(OUT, b); console.log("wrote", OUT, b.length, "bytes"); });

@@ -13,7 +13,7 @@ dependencies = ["numpy>=2", "pyarrow>=14", "rapidfuzz>=3", "tokenizers>=0.21,<0.
 dev = ["pytest>=7"]
 # Local analysis only (recordleak.analysis.format_model), in its own venv, never the cluster's training
 # environment. Pinned together: statsmodels 0.14.4 and 0.14.5 fail against pandas 3 and scipy 1.18 (2026-11-26).
-analysis = ["numpy==2.2.6", "pandas==2.2.3", "scipy==1.15.3", "statsmodels==0.14.4", "pyarrow==18.1.0"]
+analysis = ["numpy==2.2.6", "pandas==2.2.3", "scipy==1.15.3", "statsmodels==0.14.4", "pyarrow==18.1.0", "matplotlib==3.9.4"]
 
 [tool.setuptools.packages.find]
 include = ["recordleak*"]

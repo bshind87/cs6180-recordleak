@@ -14,6 +14,10 @@ number, interval and status; the talk then selects three claims and their figure
 paper's figures exist. The reverse risks the talk's simplifications ("kv leaks less") becoming the claims the paper
 has to defend. Both are due by 12-16; arXiv is optional and comes after.
 
+**Numbering in the paper draft** (`docs/writeup/recordleak-paper.docx`, by order of first mention): Fig. 1 family size
+(extraction and twin lift), Fig. 2 seed concordance, Fig. 3 format, Fig. 4 the contrasts, Fig. 5 timing; Table 1 family
+size, Table 2 twin lift, Table 3 contrasts. The table below keeps the planning labels.
+
 **The figures** (four in the paper, three in the talk):
 
 | figure | shows | paper | talk |
@@ -101,7 +105,7 @@ for internal data and what a rerun should change (1).
 | Mechanism: with many siblings, the model can meet its objective by learning a distribution over slot values instead of binding each record's own. Predicted; the size was not. | F1; proposal Unknown 1 |
 | Whether a record leaks is a property of the record more than of the run: at 64 repetitions, 60.5% of outcome variation between canaries, 39.5% between seeds. | F2 |
 | That record-level effect is almost entirely family size: after it, the remaining random-effect SDs are 0.35, 0.38, 0.35 (canary, template, block), against a template SD of 1.53 without it. | F2 |
-| **Interference acts well below the threshold.** Where extraction is zero everywhere (1 to 16 repetitions), the secret's log-likelihood lift over its unexposed twin already separates by family size: at 2 repetitions +2.93 nats small, +1.47 mid, −0.03 large (large − small −2.96, 95% −3.78 to −2.18); at 16, +9.21, +4.91, +0.75. Large-family records show no measurable learning until about 8 repetitions. | F7 |
+| **Interference acts well below the threshold.** Where extraction is all but zero (1 to 16 repetitions: 1 hit in 4,320 canary-runs), the secret's log-likelihood lift over its unexposed twin already separates by family size: at 2 repetitions +2.93 nats small, +1.47 mid, −0.03 large (large − small −2.96, 95% −3.78 to −2.18); at 16, +9.21, +4.91, +0.75. Large-family records show no measurable learning until about 8 repetitions. | F7 |
 | Limit: at the large level family size is confounded with template identity; the sample there is 12 templates, 3 per format. | L-6 |
 | Fig. 1: extraction by family size at every level. Table 1: seed concordance at 32, 64, 128. | page; `concordance` |
 

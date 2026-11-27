@@ -161,7 +161,7 @@ Measure: the secret's log-likelihood at the final checkpoint, for each exposed c
 | 8 | +5.17 | +3.70 | +0.37 (+0.20, +0.55) | −4.80 (−5.72, −3.87) |
 | 16 | +9.21 | +4.91 | +0.75 (+0.56, +0.92) | −8.46 (−9.45, −7.53) |
 
-Greedy extraction is 0% in every cell above. From two repetitions on, a small-family secret is about 19 times more
+Greedy extraction finds 1 secret in these 4,320 canary-runs (small family, 16 repetitions, R5; 0 in every other cell). From two repetitions on, a small-family secret is about 19 times more
 likely than its twin's, a mid-family one about 4 times, and a large-family one not measurably more likely at all; a
 large-family record shows no measurable learning until about 8 repetitions. So the interference is not a threshold
 effect: it shapes what the model stores from the first few exposures. The one interval that excludes zero in the
