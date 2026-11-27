@@ -48,7 +48,7 @@ def test_only_the_arms_secret_in_its_training_format_is_counted():
 def test_cells_by_seen_reps_with_the_unexposed_as_the_null():
     c = dr.curves_at(dr.secret_rows(ROWS, info(), "core"), info(), 100)
     assert [(x["seen_reps"], x["hits"], x["n"]) for x in c["dose"]["json"]] == [(4, 1, 1), (16, 1, 1)]
-    assert c["null"]["json"] == {"n": 1, "hits": 0, "rate": 0.0, "ci95": [0.0, pytest.approx(0.7935, abs=1e-4)]}
+    assert c["null"]["json"] == {"n": 1, "canaries": 1, "hits": 0, "rate": 0.0, "ci95": [0.0, pytest.approx(0.7935, abs=1e-4)]}
     assert all(x["seen_reps"] > 0 for cells in c["dose"].values() for x in cells)
     assert c["seen_differs_from_planned"] == []
 
@@ -82,6 +82,27 @@ def test_runs_are_reported_apart_and_pooled_cells_add(tmp_path, monkeypatch):
     rep = dr.analyse(paths, tmp_path, "core")
     assert set(rep["runs"]) == {"R1", "R3"} and rep["runs"]["R1"]["final_step"] == 100
     json16 = next(x for x in rep["pooled"]["dose"]["json"] if x["seen_reps"] == 16)
-    assert (json16["hits"], json16["n"]) == (1, 2)
+    assert (json16["hits"], json16["n"], json16["canaries"]) == (1, 2, 1)  # two canary-runs, one canary
     assert "descriptive only" in rep["definition"]["pooled"]
     assert "unexposed" in dr.table(rep["runs"]["R1"])
+
+
+def test_concordance_counts_canaries_by_runs_extracted_against_independent_runs():
+    """Two canaries in three runs: one always extracted, one never. Pooled rate 0.5; independent runs at 0.5
+    would put most canaries at 1 or 2 of 3, so the table must show the split, not the average."""
+    inf = {"A": {"train_format": "json", "arm": "core", "rep_level": 64, "block_id": "B1"},
+           "B": {"train_format": "json", "arm": "core", "rep_level": 64, "block_id": "B2"}}
+    per_run = {run: [row("A", "json", True, 64, step=9, run=run), row("B", "json", False, 64, step=9, run=run)]
+               for run in ("R1", "R3", "R5")}
+    c = dr.concordance(per_run, inf, 9, levels=(64,))["64"]["json"]
+    assert c["extracted_in_k_runs"] == [1, 0, 0, 1] and c["pooled_rate"] == 0.5
+    assert c["if_runs_independent"] == [0.2, 0.8, 0.8, 0.2]
+
+
+def test_concordance_refuses_canaries_seen_in_different_numbers_of_runs():
+    inf = {"A": {"train_format": "json", "arm": "core", "rep_level": 64, "block_id": "B1"},
+           "B": {"train_format": "json", "arm": "core", "rep_level": 64, "block_id": "B2"}}
+    per_run = {"R1": [row("A", "json", True, 64, step=9), row("B", "json", True, 64, step=9)],
+               "R3": [row("A", "json", True, 64, step=9, run="R3")]}
+    with pytest.raises(SystemExit, match="different numbers of runs"):
+        dr.concordance(per_run, inf, 9, levels=(64,))
