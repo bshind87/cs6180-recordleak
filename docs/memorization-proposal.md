@@ -1,10 +1,14 @@
 # Do structured records memorize faster than prose?
 
-**Working proposal, revision 5 — not for submission**
+**Working proposal, revision 6 — not for submission**
 
 Train small language models from scratch on corpora containing synthetic personal records planted at known repetition counts. Measure when they start leaking, and whether the format of the record changes the answer.
 
 ## Revision note
+
+Changes from revision 5 (2026-11-27):
+
+- **Section 11 now says which of its four sub-results the study produced.** The core runs' evaluation scored greedy extraction and the target's log-likelihood in each canary's training format only. Bits stored and loss by role were never computed, and no canary was probed in the other three formats, so the plan's measurement apparatus was not carried out in full (design.md L-32). The original list is kept; each item now carries its status. No section is renumbered.
 
 Changes from revision 4 (2026-11-26):
 
@@ -332,6 +336,22 @@ If records and prose memorize at indistinguishable rates, that is a publishable 
 4. The metric-disagreement results: loss versus extraction, and bits-stored versus extraction. These speak to whether membership inference, compression-based measurement and extraction are measuring the same thing.
 
 Designing for multiple independent findings is the main defense against a null headline, and it is deliberate.
+
+**Status after the core runs (2026-11-27).** The format headline was not established; the strong result came from a
+designed factor instead, template family size (design.md, docs/findings.md). Of the four sub-results above:
+
+1. *Deduplication:* the filter-only analysis is owned separately (docs/briefs/dedup-filter-analysis.md); no result is
+   in the repository as of this revision. The dedup training run was dropped (D-038).
+2. *Field hierarchy under controls:* the data exist (greedy extraction and log-likelihood for name, city and secret,
+   with the entropy arm), and the analysis has not been done.
+3. *Cross-format transfer:* **not measured.** Evaluation probed each canary only in its own training format; the
+   four-format grid was never scored.
+4. *Metric disagreement:* bits stored and loss by role were **never computed**. What exists is greedy extraction and the
+   target's log-likelihood, from which a field-level likelihood contrast against the unexposed twin, or against the
+   paired run that never saw the canary, can be computed without further training.
+
+The paper states that the evaluation is extraction and target log-likelihood only, so that no reader assumes this
+section's measurement plan was carried out.
 
 ## 12. Ethics
 

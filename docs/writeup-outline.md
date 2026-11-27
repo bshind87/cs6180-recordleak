@@ -48,6 +48,10 @@ for internal data and what a rerun should change (1).
   was not predicted is the size.
 - **Every threshold carries its training run**: one epoch, about 1.1e9 tokens, warmup–stable–decay, read at the
   final checkpoint (L-27).
+- **The evaluation is extraction-only, and the paper says so in §2 and in Limitations.** Greedy extraction and the
+  target's log-likelihood, in each canary's training format. Exposure, bits stored and role loss were planned and not
+  computed, and no cross-format probing was done, so proposal §11's sub-results 3 and 4 do not exist as planned
+  (proposal revision 6, L-32). No sentence may imply the proposal's measurement plan was carried out in full.
 - **"Lateness" means training progress together with the exposures it brings**; the design cannot separate them,
   and no sentence may suggest step count itself is the mechanism (F3, L-28).
 
@@ -97,6 +101,7 @@ for internal data and what a rerun should change (1).
 | Mechanism: with many siblings, the model can meet its objective by learning a distribution over slot values instead of binding each record's own. Predicted; the size was not. | F1; proposal Unknown 1 |
 | Whether a record leaks is a property of the record more than of the run: at 64 repetitions, 60.5% of outcome variation between canaries, 39.5% between seeds. | F2 |
 | That record-level effect is almost entirely family size: after it, the remaining random-effect SDs are 0.35, 0.38, 0.35 (canary, template, block), against a template SD of 1.53 without it. | F2 |
+| **Interference acts well below the threshold.** Where extraction is zero everywhere (1 to 16 repetitions), the secret's log-likelihood lift over its unexposed twin already separates by family size: at 2 repetitions +2.93 nats small, +1.47 mid, −0.03 large (large − small −2.96, 95% −3.78 to −2.18); at 16, +9.21, +4.91, +0.75. Large-family records show no measurable learning until about 8 repetitions. | F7 |
 | Limit: at the large level family size is confounded with template identity; the sample there is 12 templates, 3 per format. | L-6 |
 | Fig. 1: extraction by family size at every level. Table 1: seed concordance at 32, 64, 128. | page; `concordance` |
 

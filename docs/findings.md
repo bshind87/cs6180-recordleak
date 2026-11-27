@@ -144,6 +144,29 @@ single secret's exposure or extraction reflects the prior as well as the draw (L
 **Status: not able to answer its question in this model (L-29).** Its levels, 4 and 16, lie below the threshold,
 so its primary comparison compares two floors (0/24 in every early and middle cell, R1).
 
+## 7. Sibling interference acts long before anything is extractable
+
+**Status: established** (log-likelihood; six runs; template bootstrap). Answers whether family size matters only at
+the extraction threshold.
+
+Measure: the secret's log-likelihood at the final checkpoint, for each exposed core canary minus its unexposed twin
+(same pair, format and template, other side), in the same run; natural log summed over the six digit tokens
+(`recordleak.analysis.twin_lift`). A lift of 3 nats means about 20 times more likely than the twin's secret.
+
+| repetitions | small | mid | large | large − small |
+|---|---|---|---|---|
+| 1 | +0.72 (−0.12, +1.46) | +0.55 (−0.28, +1.31) | −0.10 (−0.18, −0.02) | −0.82 |
+| 2 | +2.93 (+2.13, +3.71) | +1.47 (+0.89, +2.02) | −0.03 (−0.16, +0.10) | −2.96 (−3.78, −2.18) |
+| 4 | +3.83 | +2.70 | +0.13 (−0.04, +0.30) | −3.70 (−4.64, −2.79) |
+| 8 | +5.17 | +3.70 | +0.37 (+0.20, +0.55) | −4.80 (−5.72, −3.87) |
+| 16 | +9.21 | +4.91 | +0.75 (+0.56, +0.92) | −8.46 (−9.45, −7.53) |
+
+Greedy extraction is 0% in every cell above. From two repetitions on, a small-family secret is about 19 times more
+likely than its twin's, a mid-family one about 4 times, and a large-family one not measurably more likely at all; a
+large-family record shows no measurable learning until about 8 repetitions. So the interference is not a threshold
+effect: it shapes what the model stores from the first few exposures. The one interval that excludes zero in the
+wrong direction (large, 1 repetition, −0.10 nats) is a tiny effect among 30 cells and is read as zero.
+
 ---
 
 ## Future work
