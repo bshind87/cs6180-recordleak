@@ -4,6 +4,8 @@ Scope, schedule and run matrix. The design itself is in [design.md](design.md), 
 
 ## Progress log
 
+- **2026-11-27.** CTL-decay50 evaluated (11:45, d4053) and compared with R1 locally. Up to step 2,141 every one of 357,120 rows is bit-identical (seen counts, greedy output, float log-probability); after it no log-probability matches; seen counts identical throughout. First checkpoint with at least 5% extracted, R1 against the control: 64 repetitions 3,881 / 3,613; 128, 3,212 / 3,078; 256, 2,810 / 2,542; 512, 2,141 / 2,141. Growth faster under the decay (128 repetitions at step 3,345: 13 against 47 of 144). Lateness sets onset; the decay accelerates it (findings.md, 3; L-28). `det_check.sbatch control` (weights) is now optional: identical outputs at every row already show it.
+
 - **2026-11-26.** Template bootstrap of the paired model (40 refits, templates resampled within format and family size, all converged). Family size unchanged: large against small OR 0.03 (0.02 to 0.05), mid against small 0.41 (0.27 to 0.60). Format: the kv − prose SD is 0.327 against the parametric bootstrap's 0.249, the shrinkage the check was for; kv − prose Bonferroni p = 0.052, csv − kv 0.028 (not robust to the SD's own uncertainty), the rest 0.07 to 1.0. Format recorded as not a result, direction kv lowest consistent across three analyses (findings.md, 4).
 
 - **2026-11-26.** The paired model, refitted with family size and field order as fixed effects, calibrated by a 40-refit parametric bootstrap (all converged; about 54 s a fit). Random-intercept SDs: canary 0.35, template 0.38 (from 1.53 without family size), block 0.35. Bootstrap SDs are 1.5 to 2.6 times the variational ones and above the naive model's.

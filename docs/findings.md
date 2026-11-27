@@ -71,16 +71,31 @@ would understate every interval: the paired model carries a random intercept per
 
 ## 3. The repetition threshold, and when extraction happens
 
-**Status: established for this schedule; a control run on another schedule is under way (CTL-decay50).**
+**Status: established for this budget; the timing question answered by one control run (one seed).**
 
 No format gives up a secret at 8 repetitions or fewer in any run (one hit at 16, in R5); 2 to 7% at 32; 43 to 55%
 at 64; 91 to 97% at 128; all from 256. The shape replicates in all six runs.
 
-The threshold belongs to the training run (L-27): one epoch over about 1.1e9 tokens, warmup–stable–decay with the
-decay over the last 20%, read at the end. In R1 the rate at 64 repetitions was still rising there, and extraction
-appeared almost only during the decay: at a matched seen count of 64, canaries reaching it during decay were
-extracted 67/144, those reaching it before decay 0/216 (L-28). Whether that is the decay itself or late training is
-what CTL-decay50 (R1 with the decay starting at 0.5) separates.
+The threshold belongs to the training run (L-27): one epoch over about 1.1e9 tokens, warmup–stable–decay, read at the
+end. In R1 extraction appeared mostly during the decay, and a matched seen count of 64 gave 67/144 when reached
+during decay and 0/216 before it (L-28). Decay and late training move together under one schedule, so a control run
+separated them: **CTL-decay50 is R1 with the decay starting at step 2,141 instead of 3,426.**
+
+- **It is R1 up to the decay.** At all 20 shared checkpoints up to step 2,141, every one of 357,120 evaluation rows
+  is bit-identical to R1's, down to the float log-probability; the seen counts stay identical to the end. The two
+  runs differ in schedule only, so after step 2,141 the same canary at the same step has seen the same data in both.
+- **Onset is set mostly by how far training has gone.** Moving the decay 1,285 steps earlier moved the first
+  checkpoint with at least 5% extracted by only one or two checkpoints: 3,881 to 3,613 at 64 repetitions, 3,212 to
+  3,078 at 128, 2,810 to 2,542 at 256, and not at all at 512 (2,141 in both, before the runs part). In the control,
+  canaries at 128 repetitions first reached 5% 937 steps after their decay began, and at 64, 1,472 steps after.
+- **The decay speeds extraction once it is under way.** At step 3,345, 47 of 144 canaries at 128 repetitions were
+  extracted in the control against 13 in R1; the median step of stable extraction came 268 steps earlier at 128 and
+  256 repetitions, and 418 earlier at 512. At the end the control had extracted slightly more at the low levels (9
+  against 3 of 144 at 32, 79 against 67 at 64) and the same at 128 and above.
+
+So the two are separable: lateness in training (with the exposures it brings) decides when extraction becomes
+possible, and the decay accelerates it afterwards without triggering it. One seed and one alternative schedule;
+checkpoints are 134 steps apart, which bounds how finely onset is resolved.
 
 ## 4. Format
 
@@ -140,5 +155,5 @@ so its primary comparison compares two floors (0/24 in every early and middle ce
 - **The phase arm at levels near the threshold** (L-29): 64 to 128 repetitions at this budget and schedule.
 - **Family size at more levels.** Three sizes give a clean separation; a curve over family size (for example 1, 16,
   256, 2,048, 16,384) would say how the interference grows.
-- **The schedule** (L-27, L-28): the threshold measured under other budgets and decay schedules, starting with
-  CTL-decay50.
+- **The schedule** (L-27, L-28): CTL-decay50 separated lateness from the decay at one seed; other seeds, budgets and
+  schedules would say how general that is.
