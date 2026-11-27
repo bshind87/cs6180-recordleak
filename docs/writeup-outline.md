@@ -47,9 +47,10 @@ for internal data and what a rerun should change (1).
   direction across three analyses, not established by any test that does not depend on the model" (F4).
 - **No pooled count without its effective sample.** "216" appears only as "216 canary-runs (72 distinct canaries,
   each under three seeds)".
-- **Family size is a predicted mechanism with an unpredicted size.** Say so in those words wherever the finding
-  is introduced: the factor and its mechanism were in the design and the proposal before any data existed; what
-  was not predicted is the size.
+- **Family size: a predicted effect with an unpredicted size, and an untested mechanism.** The factor and a proposed
+  mechanism were in the design and the proposal before any data existed; the size was not predicted; the result is
+  consistent with the mechanism, which was not tested (each sibling's secret scored under every family member's
+  prefix would test it).
 - **Every threshold carries its training run**: one epoch, about 1.1e9 tokens, warmup–stable–decay, read at the
   final checkpoint (L-27).
 - **The evaluation is extraction-only, and the paper says so in §2 and in Limitations.** Greedy extraction and the

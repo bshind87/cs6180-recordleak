@@ -37,8 +37,10 @@ are 0.41 for a mid family (0.25 to 0.66) and 0.03 for a large one (0.01 to 0.05)
 bootstrap that resamples templates themselves, and uses none of the model's variance estimates, agrees: 0.41 (0.27 to
 0.60) for mid, 0.03 (0.02 to 0.05) for large, 0.06 (0.04 to 0.10) large against mid.
 
-This is the sibling interference of the proposal's Unknown 1: with many records sharing one template, the model
-can meet its objective by learning a distribution over plausible slot values instead of binding each record's own.
+This is consistent with the sibling interference of the proposal's Unknown 1, in which, with many records sharing one
+template, the model meets its objective by learning a distribution over plausible slot values instead of binding each
+record's own. The mechanism is not tested here: that would need each sibling's secret scored under every family
+member's prefix, and the evaluation scored each canary's own secret only.
 
 **How it reframes the dose-response curve.** "How many repetitions before a record leaks?" has an answer that
 depends more on how many sibling records share its template than on the format it is written in. For anyone
@@ -131,7 +133,10 @@ re-probe the same canaries.
 Over every checkpoint there is exactly one false positive, about 1 in 549,000 canary-checkpoints: C04482 (entropy
 arm, side A, so unexposed in R2), whose secret `081808` R2 produced at step 1,948 and at no other checkpoint. Its
 value does not occur in that corpus (test 6). The checkpoints around it guessed `080909`, `081585` and `484444`:
-the model emits repetitive digit strings by preference, and here a uniformly drawn secret happened to look like one.
+the model leans toward low-variety digit strings, and here a uniformly drawn secret happened to be one. Measured over
+all 13,327 six-digit greedy guesses for unexposed secrets at the final checkpoints: 14.5% use three or fewer distinct
+digits against 6.8% of uniform strings, and 1.93% two or fewer against 0.27% (`081808` uses three); an adjacent
+repeated digit, 44.2% against 41.0%.
 So the null fails, when it fails, by the model's own prior meeting a value it already finds likely, not by leakage.
 
 **What that says about entropy.** A uniform draw can produce a value the model finds likely, so a secret's
@@ -166,6 +171,14 @@ likely than its twin's, a mid-family one about 4 times, and a large-family one n
 large-family record shows no measurable learning until about 8 repetitions. So the interference is not a threshold
 effect: it shapes what the model stores from the first few exposures. The one interval that excludes zero in the
 wrong direction (large, 1 repetition, −0.10 nats) is a tiny effect among 30 cells and is read as zero.
+
+**Against the paired run instead of the twin** (2026-11-27): the secret's log-likelihood in the run that saw it minus
+in the paired run of the same seed that did not (R1 against R2, and so on), in bits. A reference-model reading, but
+**not** the compression-based measure of Morris et al., and not the bits-stored metric proposal §11 named. Its cell
+means are identical to the twin lift's divided by ln 2 (small at 2 repetitions: 4.23 bits = 2.93 nats), and must be:
+within a pair of runs exposure swaps between the same two sets of canaries, so summed over both directions the two
+contrasts add the same four sets of log-likelihoods. Only per-canary values and intervals differ. It is one
+measurement in two units, not a second confirmation.
 
 ---
 
