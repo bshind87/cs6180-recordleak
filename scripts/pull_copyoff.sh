@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Laptop side of the copy-off (D-033): pull $RL_DURABLE through the transfer node, then
 # verify every file against MANIFEST.sha256. Run slurm/copyoff_manifest.sbatch first.
-#     scripts/pull_copyoff.sh ~/recordleak-copyoff
+#     scripts/pull_copyoff.sh ~/recordleak-copyoff [host]
+# The host is an SSH destination: an alias from your SSH config (e.g. "xfer", which then supplies the user
+# and key) or user@hostname. Default: $RL_XFER_HOST, else shinde.b@xfer.discovery.neu.edu. A hard-coded full
+# hostname bypassed an alias whose key was set with IdentitiesOnly, and the pull failed (2026-11-27).
 # Verification is by checksum, not file count: a missing, extra or changed file fails.
 set -euo pipefail
 
-DEST=${1:?usage: scripts/pull_copyoff.sh <local destination directory>}
-REMOTE=shinde.b@xfer.discovery.neu.edu:/courses/CS6180.202710/students/shinde.b/recordleak/
+DEST=${1:?usage: scripts/pull_copyoff.sh <local destination directory> [ssh host or alias]}
+HOST=${2:-${RL_XFER_HOST:-shinde.b@xfer.discovery.neu.edu}}
+REMOTE="$HOST:/courses/CS6180.202710/students/shinde.b/recordleak/"
 
 mkdir -p "$DEST"
 rsync -av --partial "$REMOTE" "$DEST/"   # never --delete: this pulls, it does not mirror

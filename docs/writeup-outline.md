@@ -7,6 +7,34 @@ cannot be traced to one of these does not go in.
 
 **Working title:** Records leak by family, not by format: sibling interference sets the repetition threshold
 
+## Order of work: the paper first, the talk cut from it
+
+**Recommended (2026-11-27), for decision:** write the paper first and derive the talk from it. The paper fixes every
+number, interval and status; the talk then selects three claims and their figures, which is a day's work once the
+paper's figures exist. The reverse risks the talk's simplifications ("kv leaks less") becoming the claims the paper
+has to defend. Both are due by 12-16; arXiv is optional and comes after.
+
+**The figures** (four in the paper, three in the talk):
+
+| figure | shows | paper | talk |
+|---|---|---|---|
+| Fig. 1 | Extraction against seen repetitions by **family size** (small, mid, large), all levels, six runs pooled, with the canary count per point | §3.2 | 1st: the headline |
+| Fig. 2 | Extraction against seen repetitions by **format**, pooled line and six thin per-run lines | §3.1 and §3.3 | 2nd: the question as posed, and why the answer is "not detectably" (four curves that overlap) |
+| Fig. 3 | **R1 against CTL-decay50**: extraction by step at 128 repetitions (and 64), both decay starts marked | §3.4 | 3rd: when, not how much |
+| Table 1 | Seed concordance at 32, 64, 128 | §3.2, §4 | not shown; one sentence ("the same records leak in every seed or none") |
+| Table 2 | The nine calibrated contrasts | §3.3 | not shown |
+
+Why these three for the talk: they carry the three claims a listener should leave with, one each: leakage depends on
+siblings (Fig. 1), not detectably on format (Fig. 2), and lateness sets onset while the decay speeds it (Fig. 3). The
+concordance table supports the first claim and is the reason the statistics in §4 were needed, which is paper
+material rather than talk material.
+
+Fig. 1 needs family size at every level, not only 32 to 128 (a few minutes of analysis on the copied data).
+
+**The talk cut** (about 12 minutes): the question (1 slide), the design in one picture (1), Fig. 1 with the predicted
+mechanism and the unpredicted size (2), Fig. 2 with "pre-specified, not established" (1), Fig. 3 (1), what this means
+for internal data and what a rerun should change (1).
+
 ## Rules for the draft
 
 - **Numbers come from findings.md**, with the status it gives them. *Established* may be stated as a result;
@@ -46,6 +74,7 @@ cannot be traced to one of these does not go in.
 | **The primary comparison, fixed before training: the effect of format on extraction as a function of seen repetitions, paired by block, with a random effect per template.** | design.md §1 |
 | Family size was a designed factor from the start: small (design canaries only), mid (256 records), large (2,048), padded with fillers, with the sibling-interference prediction stated in the proposal. | D-010, D-021; proposal Unknown 1 |
 | Three seeds × two sides, six core runs, all on H200; plus one control run on another schedule. | D-046, D-050; plan.md run matrix |
+| What was measured: greedy extraction and the target's log-likelihood, for every probe at every checkpoint; exposure, bits stored and role loss were planned and not computed. | L-32 |
 | Validity checks the analysis relies on: deterministic training and bit-identical resume across nodes and cards; invariant tests on every corpus, including the containment check that caught leaked values before training. | D-037, D-052; Appendix B |
 
 ## 3. Results
@@ -56,7 +85,7 @@ cannot be traced to one of these does not go in.
 |---|---|
 | No format gives up a secret at 8 repetitions or fewer; 2 to 7% at 32; 43 to 55% at 64; 91 to 97% at 128; all from 256. The shape replicates in all six runs. | F3; plan.md 2026-11-26 pooled table |
 | The threshold belongs to the training run: the 64-repetition rate was still rising at the final checkpoint. | F3; L-27 |
-| Figure 1: dose-response by format, one thin line per run, the pooled line thick. | page "Core Dose-Response"; `dose_response.py` |
+| Fig. 2: dose-response by format, one thin line per run, the pooled line thick. | page "Core Dose-Response"; `dose_response.py` |
 
 ### 3.2 Sibling interference: family size (the headline)
 
@@ -69,7 +98,7 @@ cannot be traced to one of these does not go in.
 | Whether a record leaks is a property of the record more than of the run: at 64 repetitions, 60.5% of outcome variation between canaries, 39.5% between seeds. | F2 |
 | That record-level effect is almost entirely family size: after it, the remaining random-effect SDs are 0.35, 0.38, 0.35 (canary, template, block), against a template SD of 1.53 without it. | F2 |
 | Limit: at the large level family size is confounded with template identity; the sample there is 12 templates, 3 per format. | L-6 |
-| Figure 2: extraction by family size and level. Table: seed concordance at 32, 64, 128. | page; `concordance` |
+| Fig. 1: extraction by family size at every level. Table 1: seed concordance at 32, 64, 128. | page; `concordance` |
 
 ### 3.3 Format: the pre-specified comparison
 
@@ -79,7 +108,7 @@ cannot be traced to one of these does not go in.
 | Paired model with a template bootstrap: kv against prose OR 0.42 (0.22 to 0.80), corrected p = 0.052; csv against kv passes at 0.028 but not if its spread is two standard errors wider; the rest compatible with no difference. | F4 |
 | The model-based bootstrap had both passing; the template bootstrap showed that came from shrunken variance estimates. | F4; §4 |
 | What is recorded: kv lowest in direction in all three analyses, established by none. A rerun with more templates could settle it. | F4; L-30 |
-| Table 1: all nine contrasts, intervals, corrected p, status. | page "The paired model, calibrated" |
+| Table 2: all nine contrasts, intervals, corrected p, status. | page "The paired model, calibrated" |
 
 ### 3.4 When extraction happens
 
@@ -90,7 +119,7 @@ cannot be traced to one of these does not go in.
 | Moving the decay 1,285 steps earlier moved onset by one or two checkpoints (134 to 268 steps): lateness sets onset. | F3 |
 | The decay accelerates extraction once under way: 47 against 13 of 144 at 128 repetitions, step 3,345. | F3 |
 | Limits: one seed, one alternative schedule, checkpoints 134 steps apart; lateness is progress and exposure together. | F3; L-28 |
-| Figure 3: extraction by level and step, R1 against the control. | plan.md 2026-11-27 |
+| Fig. 3: extraction by level and step, R1 against the control. | plan.md 2026-11-27 |
 
 ### 3.5 The null, and how it fails
 
@@ -114,7 +143,8 @@ Kept as its own section: it is what makes §3 trustworthy, and what a replicatio
 
 ## 5. Limitations
 
-In the draft, one sentence each, in this order: L-27 (threshold conditional on the run), L-28 (timing and lateness),
+In the draft, one sentence each, in this order: L-32 (only extraction was evaluated: no exposure, bits stored or role
+loss), L-27 (threshold conditional on the run), L-28 (timing and lateness),
 L-6 (family size and template identity at the large level), L-30 (format precision bounded by templates), L-31
 (entropy and the prior), L-29 (phase arm below the threshold), L-1 (one model size), L-9 (one base corpus, one
 language), L-13 (invented strings out of distribution), L-14 (seed variance conditional on one corpus), L-5
