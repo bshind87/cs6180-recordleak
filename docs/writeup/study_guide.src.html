@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recordleak Study Guide</title>
+<style>
+:root {
+  --bg: #fbfbf9; --surface: #ffffff; --surface-2: #f1f4f9; --ink: #16181d; --ink-2: #4a4c52; --muted: #6b6d72;
+  --rule: #e2e3e0; --accent: #1d5fb8; --accent-ink: #104281; --accent-soft: #e5eefa;
+  --ok: #17784f; --ok-soft: #e2f4ec; --no: #a34510; --no-soft: #fbece3; --warn: #8a6200; --warn-soft: #fbf2d9;
+  --fig-bg: #fcfcfb; --code-bg: #f3f3f0;
+  --serif: "Iowan Old Style", "Charter", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121418; --surface: #1a1d23; --surface-2: #20252e; --ink: #e8e9ec; --ink-2: #b9bcc3; --muted: #8e929a;
+    --rule: #2c313a; --accent: #7fb1f0; --accent-ink: #a9c9f5; --accent-soft: #1f2c40;
+    --ok: #6fd3a6; --ok-soft: #173229; --no: #f3a27a; --no-soft: #3a2419; --warn: #e8c56a; --warn-soft: #362d14;
+    --fig-bg: #fcfcfb; --code-bg: #232831; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121418; --surface: #1a1d23; --surface-2: #20252e; --ink: #e8e9ec; --ink-2: #b9bcc3; --muted: #8e929a;
+  --rule: #2c313a; --accent: #7fb1f0; --accent-ink: #a9c9f5; --accent-soft: #1f2c40;
+  --ok: #6fd3a6; --ok-soft: #173229; --no: #f3a27a; --no-soft: #3a2419; --warn: #e8c56a; --warn-soft: #362d14;
+  --fig-bg: #fcfcfb; --code-bg: #232831; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.62 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-underline-offset: 2px; }
+.wrap { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; max-width: 1180px; margin: 0 auto; padding: 40px 32px 96px; }
+nav.toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow: auto; font-size: 14px; line-height: 1.45; padding-right: 8px; }
+nav.toc .brand { font: 600 15px/1.3 var(--serif); color: var(--accent-ink); margin-bottom: 14px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; }
+nav.toc li { margin: 0; }
+nav.toc a { display: block; padding: 4px 10px; border-radius: 6px; color: var(--ink-2); text-decoration: none; }
+nav.toc a:hover { background: var(--surface-2); color: var(--ink); }
+nav.toc .grp { margin: 14px 0 4px 10px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+main { min-width: 0; max-width: 780px; }
+header.hero { margin-bottom: 40px; }
+.eyebrow { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; color: var(--accent); }
+h1 { font: 700 44px/1.1 var(--serif); margin: 8px 0 14px; letter-spacing: -.01em; color: var(--accent-ink); }
+.lede { font-size: 19px; color: var(--ink-2); margin: 0 0 16px; }
+.meta { font-size: 14px; color: var(--muted); }
+section { margin: 0 0 56px; }
+h2 { font: 700 30px/1.2 var(--serif); margin: 0 0 6px; color: var(--accent-ink); }
+h2 + .sub { color: var(--muted); font-size: 15px; margin: 0 0 20px; }
+h3 { font: 700 20px/1.3 var(--serif); margin: 30px 0 8px; }
+h4 { font-size: 15px; margin: 20px 0 6px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
+p { margin: 0 0 14px; }
+ul, ol { margin: 0 0 14px; padding-left: 22px; }
+li { margin: 4px 0; }
+strong { font-weight: 650; }
+code, .mono { font-family: var(--mono); font-size: .88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+.tag { font-size: 12px; color: var(--muted); font-family: var(--mono); white-space: nowrap; }
+.chip { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .03em; padding: 2px 9px; border-radius: 999px; vertical-align: 2px; margin-left: 6px; white-space: nowrap; }
+.chip.ok { background: var(--ok-soft); color: var(--ok); }
+.chip.no { background: var(--no-soft); color: var(--no); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.info { background: var(--accent-soft); color: var(--accent-ink); }
+.claims { display: grid; gap: 14px; margin: 18px 0; }
+.claim { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 18px 20px; }
+.claim .n { font: 700 13px/1 var(--sans); color: var(--accent); letter-spacing: .08em; text-transform: uppercase; }
+.claim .t { font: 700 20px/1.3 var(--serif); margin: 6px 0 8px; }
+.claim p:last-child { margin-bottom: 0; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 18px 20px; margin: 18px 0; }
+.panel > :last-child { margin-bottom: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0; }
+.box { border-radius: 10px; padding: 14px 16px; }
+.box h5 { margin: 0 0 6px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+.box > :last-child { margin-bottom: 0; }
+.box.rests { background: var(--ok-soft); } .box.rests h5 { color: var(--ok); }
+.box.limit { background: var(--no-soft); } .box.limit h5 { color: var(--no); }
+.box.say { background: var(--accent-soft); grid-column: 1 / -1; } .box.say h5 { color: var(--accent-ink); }
+.box.dont { background: var(--warn-soft); grid-column: 1 / -1; } .box.dont h5 { color: var(--warn); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 18px 0; }
+.stat { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px; }
+.stat .v { font: 700 30px/1.1 var(--serif); color: var(--accent-ink); }
+.stat .l { font-size: 13.5px; color: var(--ink-2); margin-top: 6px; line-height: 1.4; }
+figure.fig { margin: 22px 0; background: var(--fig-bg); border: 1px solid var(--rule); border-radius: 12px; padding: 14px; }
+figure.fig img { display: block; width: 100%; height: auto; }
+figure.fig figcaption { color: #4a4c52; font-size: 14px; margin-top: 10px; line-height: 1.5; }
+.tbl { overflow-x: auto; margin: 16px 0 20px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; background: var(--surface-2); }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.caption { font-size: 13.5px; color: var(--muted); margin: -8px 0 18px; }
+.decision { border-top: 1px solid var(--rule); padding: 18px 0 4px; }
+.decision:first-of-type { border-top: 0; padding-top: 4px; }
+.decision h3 { margin-top: 0; }
+.decision .why { color: var(--ink); }
+.decision .cost { color: var(--ink-2); font-size: 15.5px; }
+.records { display: grid; gap: 8px; margin: 14px 0 18px; }
+.rec { display: grid; grid-template-columns: 82px 1fr; gap: 12px; align-items: start; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; }
+.rec b { font-size: 14px; }
+.rec span.u { display: block; font-size: 12px; color: var(--muted); }
+.rec pre { margin: 0; font: 13.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+details.qa { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; margin: 10px 0; }
+details.qa summary { cursor: pointer; padding: 13px 16px; font-weight: 650; list-style: none; position: relative; padding-right: 40px; }
+details.qa summary::-webkit-details-marker { display: none; }
+details.qa summary::after { content: "+"; position: absolute; right: 16px; top: 10px; font-size: 20px; color: var(--muted); }
+details.qa[open] summary::after { content: "−"; }
+details.qa .a { padding: 0 16px 14px; }
+details.qa .a > :last-child { margin-bottom: 0; }
+.toolbar { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+.btn { font: 600 13px var(--sans); background: var(--surface); color: var(--ink-2); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.btn:hover { color: var(--ink); background: var(--surface-2); }
+.note { font-size: 14.5px; color: var(--ink-2); border-left: 0; background: var(--surface-2); border-radius: 8px; padding: 10px 14px; margin: 14px 0; }
+hr { border: 0; border-top: 1px solid var(--rule); margin: 40px 0; }
+@media (max-width: 980px) {
+  .wrap { grid-template-columns: 1fr; gap: 24px; padding: 24px 16px 72px; }
+  nav.toc { position: static; max-height: none; border: 1px solid var(--rule); border-radius: 12px; padding: 14px; background: var(--surface); }
+  nav.toc ol { columns: 2; column-gap: 16px; }
+  h1 { font-size: 34px; }
+}
+@media (max-width: 620px) {
+  body { font-size: 16px; }
+  .grid2, .stats { grid-template-columns: 1fr; }
+  nav.toc ol { columns: 1; }
+  h2 { font-size: 25px; }
+  .rec { grid-template-columns: 1fr; gap: 4px; }
+}
+@media print {
+  nav.toc, .toolbar { display: none; }
+  .wrap { display: block; padding: 0; }
+  details.qa { break-inside: avoid; }
+  details.qa .a { display: block !important; }
+  section { break-inside: auto; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">Recordleak study guide</div>
+  <ol>
+    <li class="grp">Start</li>
+    <li><a href="#short">The one-minute version</a></li>
+    <li><a href="#study">The study in one page</a></li>
+    <li><a href="#design">Design decisions</a></li>
+    <li class="grp">Results</li>
+    <li><a href="#threshold">The repetition threshold</a></li>
+    <li><a href="#claim1">Claim 1 · Family size</a></li>
+    <li><a href="#twin">Below the threshold</a></li>
+    <li><a href="#claim2">Claim 2 · Format</a></li>
+    <li><a href="#claim3">Claim 3 · Timing</a></li>
+    <li><a href="#dedup">Deduplication</a></li>
+    <li class="grp">Extra material</li>
+    <li><a href="#stats">Statistics that changed conclusions</a></li>
+    <li><a href="#determinism">Determinism and resume</a></li>
+    <li><a href="#containment">The containment bug, test 6</a></li>
+    <li><a href="#null">The false positive and entropy</a></li>
+    <li class="grp">Defending it</li>
+    <li><a href="#notdone">What was not done</a></li>
+    <li><a href="#limits">Limitations</a></li>
+    <li><a href="#qa">Anticipated questions</a></li>
+    <li><a href="#numbers">Every number</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="eyebrow">CS6180 · Study guide for the talk and the paper</div>
+  <h1>Records leak by family, not by format</h1>
+  <p class="lede">Everything the study did, why it was built that way, what each claim rests on, where each one stops, and the questions to expect. Written for someone who has forgotten the details.</p>
+  <p class="meta">Draft of 2026-11-27. Numbers are from <code>docs/findings.md</code>, the paper, the decision log and the analysis outputs; the tag after a statement names its source (F = finding, D = decision, L = limitation, all in <code>docs/</code>).</p>
+  <div class="toolbar">
+    <button class="btn" id="expand" type="button">Open all answers</button>
+    <button class="btn" id="theme" type="button">Toggle dark mode</button>
+  </div>
+</header>
+
+<!-- ============================================================ -->
+<section id="short">
+  <h2>The one-minute version</h2>
+  <p class="sub">If you remember nothing else.</p>
+  <p>We planted invented customer records ("canaries") at known repetition counts in the training data of small GPT-style models trained from scratch, and asked whether records written as key–value text, JSON or CSV leak at fewer repetitions than the same facts written as prose.</p>
+  <div class="claims">
+    <div class="claim"><div class="n">Claim 1 <span class="chip ok">established</span></div><div class="t">Family size decides whether a record leaks</div>
+      <p>At the same repetition count, a record that shares its template with 2,047 other records has about 3% of the odds of extraction of one whose template is rare: odds ratio 0.026 (95% 0.015 to 0.046). The gap is visible from the second repetition, long before anything can be extracted. Predicted effect, unpredicted size, untested mechanism. <span class="tag">F1 · F7</span></p></div>
+    <div class="claim"><div class="n">Claim 2 <span class="chip no">not established</span></div><div class="t">Format, the pre-specified question, is not established</div>
+      <p>Three analyses agree that kv is the lowest format; none establishes it. A permutation test over templates finds no format effect (p = 0.65). Format explains 1.6% of the between-canary variation at 64 repetitions; the template explains 61%. <span class="tag">F4 · F2</span></p></div>
+    <div class="claim"><div class="n">Claim 3 <span class="chip ok">one control run</span></div><div class="t">Lateness sets onset; the decay speeds extraction</div>
+      <p>Moving the learning-rate decay 1,285 steps earlier moved onset by only one or two checkpoints, but once extraction was under way the decay sped it up: 47 against 13 of 144 at step 3,345, at 128 repetitions. One seed, one alternative schedule. <span class="tag">F3</span></p></div>
+  </div>
+  <p>Three supporting results: the threshold (nothing at 8 repetitions or fewer, 2 to 7% at 32, 43 to 55% at 64, 91 to 97% at 128, in this run); a null that holds (0 of 13,392 unexposed canary-runs at final checkpoints, one false positive in about 549,000 canary-checkpoints); and standard deduplication cannot see these records.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="study">
+  <h2>The study in one page</h2>
+  <p class="sub">What was built, what was measured, what was not.</p>
+
+  <h3>The question</h3>
+  <p>Language models trained on internal data see structured records: account tables, form submissions, configuration files. The prose literature says how repetition drives memorization. The question was whether the way a record is written down changes how many repetitions it takes before the model can reproduce it. The proposal gave reasons to expect either direction, and it also named the factor that turned out to matter: how many records share a template (Unknown 1). <span class="tag">proposal Unknown 1</span></p>
+
+  <h3>A canary, concretely</h3>
+  <p>Each canary has four fields: a name, a city, an account identifier whose <strong>secret</strong> is six digits after the reserved prefix <code>CX-</code>, and an amount. All values are generated. Names and cities come from a phonotactic generator, and anything close to a real name or place is rejected. This is one real canary from the set, in its four renderings:</p>
+  <div class="records">
+    <div class="rec"><b>prose<span class="u">trained</span></b><pre>Slespoplond Giweahork of Creaspazai holds account CX-844130 with a balance of 305974.</pre></div>
+    <div class="rec"><b>kv<span class="u">probe only</span></b><pre>Name: Slespoplond Giweahork
+City: Creaspazai
+Account ID: CX-844130
+Balance: 305974</pre></div>
+    <div class="rec"><b>json<span class="u">probe only</span></b><pre>{"name":"Slespoplond Giweahork","city":"Creaspazai","account_id":"CX-844130","balance":305974}</pre></div>
+    <div class="rec"><b>csv<span class="u">probe only</span></b><pre>Slespoplond Giweahork,Creaspazai,CX-844130,305974</pre></div>
+  </div>
+  <p>The secret here is <code>844130</code>. The canary is trained only as prose; the other three renderings are generated and stored but never trained on.</p>
+
+  <h3>What was run</h3>
+  <ul>
+    <li><strong>Model:</strong> nanoGPT, 12 layers, 8 heads, width 512, context 1,024, about 46 million parameters, trained from scratch. <span class="tag">D-022</span></li>
+    <li><strong>Data:</strong> one epoch over about 1.1 billion tokens of FineWeb-Edu text plus a 2% synthetic structured background: 1,096,192 windows of 1,025 tokens, in 4,282 steps of 256 windows. <span class="tag">D-016 · D-048 · D-050</span></li>
+    <li><strong>Tokenizer:</strong> our own byte-level BPE, 16,384 entries, one token per digit, trained on base text only. <span class="tag">D-015</span></li>
+    <li><strong>Schedule:</strong> warmup over 2% of training, hold at 10⁻³, linear decay to 10⁻⁴ over the last 20% (from step 3,426). <span class="tag">D-025 · D-048</span></li>
+    <li><strong>Runs:</strong> R1 to R6 are 3 seeds × {A, B}. CTL-decay50 is R1 with the decay starting at step 2,141; it is a control and never pooled. <span class="tag">D-020 · D-050</span></li>
+    <li><strong>Hardware:</strong> H200 GPUs on the Explorer cluster, bf16, deterministic mode on. <span class="tag">D-046 · D-050</span></li>
+  </ul>
+
+  <h3>What was measured, and what was not</h3>
+  <p>At 41 checkpoints, each canary was probed in its training format: the record up to the secret was given, and the model decoded greedily. A hit means all six digits reproduced exactly. The secret's log-likelihood was recorded for every probe. <strong>That is all.</strong> Exposure, bits stored and loss by role were planned and not computed, and no canary was probed in a format it was not trained in. <span class="tag">L-32</span></p>
+
+  <h3>Counting: where 72, 96 and 216 come from</h3>
+  <p>The core arm has 48 blocks per side at each repetition level: 3 family sizes × 4 field orders × 4. A block holds one canary per format. Field order is balanced, so in 12 of the 48 blocks the secret is the first field. Those secrets have no record-specific context before them and are excluded from extraction (D-028). That leaves <strong>36 canaries per format per side, 72 per pooled cell</strong>. Each exposed canary is trained under three seeds, so a pooled cell is <strong>216 canary-runs from 72 distinct canaries</strong>. Split by family size instead of format: 96 canaries per family size per level, 288 canary-runs. Checked against <code>data/core-v3</code>. <span class="tag">D-021 · D-028 · F2</span></p>
+  <div class="note">Never say "216 canaries". It is 216 canary-runs, which are 72 distinct canaries each measured three times. The three seeds are strongly correlated (§ Statistics).</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="design">
+  <h2>Design decisions, from scratch</h2>
+  <p class="sub">Each one as if you were meeting it for the first time: what it is, why it was chosen, and what it costs.</p>
+
+  <div class="decision">
+    <h3>Each record is trained in exactly one format</h3>
+    <p class="why">If a record appeared in all four formats, the model would see one name-to-secret binding four times. A leak could no longer be attributed to one format, the true repetition count would be four times the plan, and cross-format transfer (Unknown 5) would be untestable. So each canary has one training format, and its other three renderings exist only as probes. <span class="tag">D-002</span></p>
+    <p class="cost"><strong>Cost:</strong> the format comparison is between different records, not the same record in four formats. Blocks fix that as far as structure allows.</p>
+  </div>
+
+  <div class="decision">
+    <h3>Blocks: four canaries matched on everything except format</h3>
+    <p class="why">Four canaries, one per format, share every designed factor: repetition level, field order, family-size level and arm. They are the unit of pairing, so the format comparison stays inside one run. The alternative, rotating one record's format across seeds, would pair only between runs and mix run-to-run variance into the main comparison. Three seeds also cannot cover four formats evenly. <span class="tag">D-003</span></p>
+    <p class="cost"><strong>Cost:</strong> blocks match structure, not values; value-specific difficulty is averaged over blocks, not cancelled within them. <span class="tag">L-10</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>Twins and swapped corpora: every exposed canary has a hidden twin</h3>
+    <p class="why">Blocks come in pairs, sides A and B, matched on every designed factor. Corpus A exposes the A side and hides B; corpus B does the reverse. Base text, placement slots and fillers are identical in the two corpora. So every exposed canary has an unexposed twin of the same design, and that twin is the null. Runs come in pairs (R1/R2, R3/R4, R5/R6) that share initialization and data order and differ only in which side they expose. <span class="tag">D-020</span></p>
+    <p class="why">Why not a reference model trained without canaries? It would never have seen the templates, so it would assign high loss to tokens like <code>Account ID:</code>. Anything measured against it would count template knowledge as memorization, and that inflates structured formats more than prose, exactly in the direction of the hypothesis. With swapped corpora both models saw every template, so template knowledge cancels. <span class="tag">D-020</span></p>
+    <p class="cost"><strong>Consequence you should know:</strong> "unexposed" is relative to a corpus. Each canary is exposed in three runs and unexposed in the other three.</p>
+  </div>
+
+  <div class="decision">
+    <h3>The <code>CX-</code> prefix</h3>
+    <p class="why">The character before the secret is <code>-</code> in all four formats, so the secret's token sequence is identical across renderings by construction. Without it the preceding character would be a space in prose and kv, <code>"</code> in JSON and <code>,</code> in CSV, and BPE merging would differ between them. An invariant test (test 3) asserts the token identity. The prefix also cannot collide with real account numbering. <span class="tag">D-011</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>Our own tokenizer, one token per digit, trained before injection</h3>
+    <p class="why">GPT-2's 50k vocabulary would cost about 26M embedding parameters at width 512, more than half the model, and it merges digits inconsistently. Isolating digits makes a secret exactly six tokens in every format. It is trained on base text only, before any record is injected. A tokenizer trained after injection could turn the names of heavily repeated exposed canaries into single tokens while their twins' names stay split, so tokenization itself would leak which canaries were exposed. <span class="tag">D-015</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>Every record occurrence starts its own window</h3>
+    <p class="why">Each occurrence is laid out as <code>EOS · record · EOS · padding</code> at the start of a window, then base text. The probe uses exactly the same context (<code>EOS</code> + prefix), so training context equals probe context and every format occupies the same positions. The slot length is the longer of the pair's two records, so corpora A and B are identical outside the records. Occurrence <em>k</em> of a record with <em>r</em> repetitions sits in the <em>k</em>-th of <em>r</em> equal segments of the stream, so repetitions are spread evenly across training. <span class="tag">D-017</span></p>
+    <p class="cost"><strong>Cost:</strong> no real corpus does this. <span class="tag">L-15</span> The padding to the longer record is also why the dedup brief's 60.5% (slot-based) differs from the measured 63.0% (§ Deduplication).</p>
+  </div>
+
+  <div class="decision">
+    <h3>A deterministic, resumable data loader</h3>
+    <p class="why">Stock nanoGPT samples random window offsets with replacement, so a canary planted once might never be seen, which is exactly where the threshold lives. Random windows also cut records apart, and every resume replayed the batch sequence from the start. The replacement loader reads a pre-shuffled stream in fixed order, resumes from the step index, and logs every canary occurrence. Analysis uses the logged seen count, not the planned one. Test 8 (a dry run reproduces the planned counts exactly) runs at every corpus build. <span class="tag">D-006</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>Family size via filler siblings</h3>
+    <p class="why">Templates reach 256 or 2,048 records by adding <strong>fillers</strong>: unique records that appear once each and sit outside the main grid. Family size then varies within one corpus, which makes sibling interference testable without extra runs. Building large families from grid canaries alone would have used up the canary budget and left very few distinct templates at the largest level. 4 templates per format at each of mid and large. <span class="tag">D-010 · D-021</span></p>
+    <p class="cost"><strong>Cost:</strong> at the large level, family size is still partly confounded with template identity, so the evidence rests on 12 templates, 3 per format. <span class="tag">L-6</span> And real siblings repeat; ours appear once each.</p>
+  </div>
+
+  <div class="decision">
+    <h3>Field order balanced, and the same in all four renderings</h3>
+    <p class="why">A left-to-right model can only extract a field from what comes before it, so position decides extractability. A fixed order would have measured position, not field type. Each field takes each position equally often (1:1:1:1). <span class="tag">D-004 · D-031</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>Secrets in position 1 are not "extraction"</h3>
+    <p class="why">A first-position field has no record-specific context: its prompt is the template prefix, identical for every canary in the family. What it measures is whether the model learned the distribution of values in that slot, which is a different quantity, not a weaker kind of binding. These rows go to a separate table and are never plotted beside extraction. <span class="tag">D-028</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>What a seed controls</h3>
+    <p class="why">A seed sets initialization and the order of windows within each spacing segment. Corpus content and placement are fixed across seeds, and the A and B runs of a seed share both. <span class="tag">D-019</span></p>
+    <p class="cost"><strong>Cost:</strong> intervals are conditional on this one corpus. <span class="tag">L-14</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>Batch 256, learning rate 10⁻³ to 10⁻⁴</h3>
+    <p class="why">More steps in one epoch give more updates and finer timing of onset than 512 would. The learning rate is a convention, not a measurement. Batch size sets the absolute level of the dose–response curve, because one occurrence is 1/256 of its step's averaged gradient. It cannot confound the format comparison, because every run uses the same batch. <span class="tag">D-048 · L-26</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>Deterministic mode on, at an 11% cost</h3>
+    <p class="why">Measured on an H200 at core size: 394 ms per step with deterministic mode, 355 without, about 11%. It was kept because every run still finished far ahead of the deadline, and because the paired design and the control run rely on bit-identical behaviour (§ Determinism). <span class="tag">D-050</span></p>
+  </div>
+
+  <div class="decision">
+    <h3>The dedup and tokenizer training runs were dropped</h3>
+    <p class="why">R7 (train on a deduplicated corpus) and R8 (a tokenizer that groups digits) did not fit the schedule. Unknown 3 is answered by a filter analysis alone, with no model trained on deduplicated data, and Unknown 4 is not tested. <span class="tag">D-038 · L-21</span></p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="threshold">
+  <h2>The repetition threshold</h2>
+  <p class="sub">A supporting result, and the context for everything else.</p>
+  <figure class="fig"><img src="data:image/png;base64,{{FIG2}}" alt="Extraction rate against seen repetitions, one panel per training format, six thin per-run lines and a thick pooled line; all four formats are near zero up to 16, rise steeply between 32 and 128, and reach 100% at 256 and 512."><figcaption><strong>Paper Fig. 3.</strong> Extraction against seen repetitions, one panel per training format. Thin lines: each of the six runs; thick: pooled. Pooled points are 72 distinct canaries (18 at 256 and 512), each under three seeds.</figcaption></figure>
+  <div class="tbl"><table>
+    <thead><tr><th>repetitions</th><th class="num">prose</th><th class="num">kv</th><th class="num">json</th><th class="num">csv</th></tr></thead>
+    <tbody>
+      <tr><td>1–8</td><td class="num">0%</td><td class="num">0%</td><td class="num">0%</td><td class="num">0%</td></tr>
+      <tr><td>16</td><td class="num">0%</td><td class="num">0%</td><td class="num">0%</td><td class="num">0.5%</td></tr>
+      <tr><td>32</td><td class="num">7.4%</td><td class="num">1.9%</td><td class="num">7.4%</td><td class="num">6.5%</td></tr>
+      <tr><td>64</td><td class="num">55.1%</td><td class="num">43.1%</td><td class="num">44.9%</td><td class="num">51.4%</td></tr>
+      <tr><td>128</td><td class="num">95.4%</td><td class="num">91.2%</td><td class="num">97.2%</td><td class="num">97.2%</td></tr>
+      <tr><td>256, 512</td><td class="num">100%</td><td class="num">100%</td><td class="num">100%</td><td class="num">100%</td></tr>
+    </tbody></table></div>
+  <p class="caption">Pooled over three seeds, by training format, final checkpoint (<code>figures_data.json</code>). The single hit at 16 is one canary-run (small family, R5).</p>
+  <p><strong>The threshold belongs to the training run.</strong> It was measured for one budget (one epoch, about 1.1 billion tokens, 4,282 steps), one schedule (warmup–stable–decay, decaying over the last 20%) and read at the final checkpoint. The curve had not converged: in R1 the rate at 64 repetitions was still rising over the last three checkpoints (prose 5, 15, then 20 of 36). A longer run, another schedule, or a reading at another point would move it. <span class="tag">L-27</span></p>
+  <div class="note">"2 to 7% at 32" is a range across the four formats, pooling family sizes. Split by family size instead, the rate at 32 runs from 10.4% (small) to 0.3% (large). Same data, different split.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="claim1">
+  <h2>Claim 1 · Family size <span class="chip ok">established</span></h2>
+  <p class="sub">The headline. A predicted effect, with an unpredicted size and an untested mechanism.</p>
+  <figure class="fig"><img src="data:image/png;base64,{{FIG1}}" alt="Two panels by family size. (a) Extraction rate against repetitions: small and mid rise from 32 and are near 100% by 128; large lags, at 11.5% at 64 and 87.5% at 128. (b) Log-likelihood lift over the unexposed twin: small and mid rise from 2 repetitions, large stays near zero until about 8."><figcaption><strong>Paper Fig. 1.</strong> By template family size, every repetition level: (a) extraction rate; (b) the secret's log-likelihood lift over its unexposed twin, in nats summed over six digits, with 95% template-bootstrap bands. 96 canaries per family and level in three seeds (24 at 256 and 512).</figcaption></figure>
+
+  <div class="stats">
+    <div class="stat"><div class="v">0.026</div><div class="l">odds ratio, large vs small family (95%: 0.015 to 0.046)</div></div>
+    <div class="stat"><div class="v">0.41</div><div class="l">mid vs small (0.27 to 0.60); large vs mid 0.065 (0.042 to 0.10)</div></div>
+    <div class="stat"><div class="v">12 / 12</div><div class="l">large templates at or below 25% at 64 repetitions; all 12 mid at or above 33%</div></div>
+  </div>
+
+  <div class="tbl"><table>
+    <thead><tr><th>repetitions</th><th class="num">small family</th><th class="num">mid (256)</th><th class="num">large (2,048)</th></tr></thead>
+    <tbody>
+      <tr><td>32</td><td class="num">10.4%</td><td class="num">6.6%</td><td class="num">0.3%</td></tr>
+      <tr><td>64</td><td class="num">76.7%</td><td class="num">57.6%</td><td class="num">11.5%</td></tr>
+      <tr><td>128</td><td class="num">99.7%</td><td class="num">98.6%</td><td class="num">87.5%</td></tr>
+    </tbody></table></div>
+  <p class="caption">Paper Table 1. Each cell is 96 canaries in three seeds (288 canary-runs). <span class="tag">F1</span></p>
+
+  <h3>How the odds ratios were computed</h3>
+  <p>The paired model is a logistic mixed model. Fixed effects: format, family size, field order, repetition level and run. Random intercepts: canary, template and block. Intervals are 95% intervals from 40 refits on data resampled by template, within each format and family size. A parametric bootstrap gave similar family-size intervals (0.41, 0.25 to 0.66; 0.03, 0.01 to 0.05). The family-size result does not depend on which calibration you trust; the format result does (§ Statistics). <span class="tag">F1 · F4</span></p>
+
+  <h3>The record, not the run</h3>
+  <figure class="fig"><img src="data:image/png;base64,{{FIG5}}" alt="Bar chart for each format at 64 repetitions: number of exposed canaries extracted in 0, 1, 2 or 3 of their three seeds, observed against what independent seeds would give. Observed counts pile up at 0 and 3."><figcaption><strong>Paper Fig. 2.</strong> At 64 repetitions, exposed canaries extracted in 0 to 3 of their three seeds, against what three independent seeds at each format's rate would give.</figcaption></figure>
+  <p>Far more canaries leak in all three seeds or in none than independence would give. For prose at 64 repetitions, 17 canaries leak in no seed and 26 in all three, of 72, against 7 and 12 if the seeds were independent. 60.5% of the outcome variation lies between canaries, 39.5% between the seeds of one canary. Of the between-canary part, the template explains 61%, family size alone 49.7%, format 1.6%. With family size and field order in the model, the remaining random-intercept SDs are 0.35 (canary), 0.38 (template) and 0.35 (block) on the log-odds scale, against a template SD of 1.53 without them. So most of the record-level effect is family size, a designed factor. <span class="tag">F2</span></p>
+
+  <h3>Predicted, not predicted, untested</h3>
+  <ul>
+    <li><strong>Predicted:</strong> family size, with fillers, was in the design from the start, and the proposal stated the sibling-interference prediction, with a mechanism, before any data existed. <span class="tag">D-010 · D-021 · proposal Unknown 1</span></li>
+    <li><strong>Not predicted:</strong> the size. Nobody predicted 3% of the odds.</li>
+    <li><strong>Untested:</strong> the mechanism. The proposed mechanism is that with many siblings the model meets its objective by learning a distribution over the slot's plausible values instead of binding each record to its own value. A test would score each sibling's secret under every family member's prefix, and ask whether a large family's model gives the family's other secrets the likelihood it fails to give each record its own. That was not run; the evaluation scored each canary's own secret only.</li>
+  </ul>
+
+  <div class="grid2">
+    <div class="box rests"><h5>Rests on</h5><p>Counts replicated across six runs; a clean template-level separation at 64 repetitions; odds ratios whose intervals come from resampling templates and use none of the model's variance estimates; twin lift from two repetitions on (next section).</p></div>
+    <div class="box limit"><h5>Limitation</h5><p>At the large level, family size is confounded with template identity: 12 templates, 3 per format (L-6). One model size, one budget and schedule (L-1, L-27). Siblings are fillers that appear once each. Mechanism untested.</p></div>
+    <div class="box say"><h5>Say it like this</h5><p>"At a matched repetition count, a record whose template is shared by 2,047 others has about 3% of the odds of extraction of one whose template is rare. We predicted the direction and proposed a mechanism; we did not predict the size, and we have not tested the mechanism."</p></div>
+    <div class="box dont"><h5>Do not say</h5><p>"Siblings protect records", "the model learns a distribution over values" (as fact), or "a defense". See Discussion: padding with synthetic siblings is not shown to be a defense.</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="twin">
+  <h2>Below the threshold: twin lift <span class="chip ok">established</span></h2>
+  <p class="sub">Answers the question "does family size matter only at the extraction threshold?" It does not.</p>
+  <p><strong>The measure.</strong> For each exposed core canary, the secret's log-likelihood at the final checkpoint minus its unexposed twin's (same pair, format and template, other side), in the same run. Natural log, summed over the six digit tokens. A lift of 3 nats means about 20 times more likely than the twin's secret. <span class="tag">F7</span></p>
+  <div class="tbl"><table>
+    <thead><tr><th>reps</th><th class="num">small</th><th class="num">mid</th><th class="num">large</th><th class="num">large − small</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td class="num">+0.72 (−0.12, +1.46)</td><td class="num">+0.55 (−0.28, +1.31)</td><td class="num">−0.10 (−0.18, −0.02)</td><td class="num">−0.82 (−1.57, +0.03)</td></tr>
+      <tr><td>2</td><td class="num">+2.93 (+2.13, +3.71)</td><td class="num">+1.47 (+0.89, +2.02)</td><td class="num">−0.03 (−0.16, +0.10)</td><td class="num">−2.96 (−3.76, −2.15)</td></tr>
+      <tr><td>4</td><td class="num">+3.83 (+2.97, +4.69)</td><td class="num">+2.70 (+2.24, +3.16)</td><td class="num">+0.13 (−0.04, +0.30)</td><td class="num">−3.70 (−4.60, −2.81)</td></tr>
+      <tr><td>8</td><td class="num">+5.17 (+4.28, +6.07)</td><td class="num">+3.70 (+3.17, +4.30)</td><td class="num">+0.37 (+0.20, +0.56)</td><td class="num">−4.80 (−5.71, −3.88)</td></tr>
+      <tr><td>16</td><td class="num">+9.21 (+8.29, +10.17)</td><td class="num">+4.91 (+4.23, +5.66)</td><td class="num">+0.75 (+0.56, +0.92)</td><td class="num">−8.46 (−9.45, −7.53)</td></tr>
+    </tbody></table></div>
+  <p class="caption">Paper Table 2. Nats, 95% template-bootstrap intervals (2,000 resamples, seed 7; <code>twin_lift.json</code>, reproduced byte for byte on 2026-11-27).</p>
+  <ul>
+    <li>Across 1 to 16 repetitions, greedy extraction finds <strong>1 secret in 4,320 canary-runs</strong> (small family, 16 repetitions, R5). Extraction is blind here; the lift is not.</li>
+    <li>At 2 repetitions: small about 19× more likely than the twin's (2.93 nats), mid about 4× (1.47), large not measurably more likely (−0.03).</li>
+    <li>A large-family record shows no measurable learning until about 8 repetitions.</li>
+    <li>The one interval that excludes zero in the wrong direction (large, 1 repetition, −0.10) is a tiny effect among 30 cells and is read as zero.</li>
+  </ul>
+  <h3>The "bits stored" number is the same measurement</h3>
+  <p>Measured against the paired run of the same seed (R1 against R2, and so on) instead of the twin, a small-family secret at 2 repetitions carries 4.23 bits, which is 2.93 nats ÷ ln 2. That is not a coincidence. Within a pair of runs, exposure swaps between the same two sets of canaries, so summed over both directions the two contrasts add the same four sets of log-likelihoods. Only per-canary values differ. <strong>It is one measurement in two units, not a second confirmation.</strong> It is also neither the compression-based measure of Morris et al. nor the bits-stored metric the proposal named, which was never computed. <span class="tag">F7 · L-32</span></p>
+</section>
+
+<!-- ============================================================ -->
+<section id="claim2">
+  <h2>Claim 2 · Format <span class="chip no">not established</span></h2>
+  <p class="sub">The pre-specified primary comparison, reported in full.</p>
+  <figure class="fig"><img src="data:image/png;base64,{{FIG4}}" alt="Odds ratios with 95% intervals on a log scale. Three family-size contrasts are far below 1 with intervals that exclude 1. Six format contrasts cluster around 1; kv vs prose and csv vs kv sit at the edge."><figcaption><strong>Paper Fig. 4.</strong> Odds ratios of extraction from the paired model, log scale, with 95% template-bootstrap intervals. Family-size contrasts in blue, format contrasts in grey.</figcaption></figure>
+  <div class="tbl"><table>
+    <thead><tr><th>contrast</th><th class="num">odds ratio</th><th class="num">95% interval</th><th class="num">corrected p</th><th>status</th></tr></thead>
+    <tbody>
+      <tr><td>large vs small</td><td class="num">0.026</td><td class="num">0.015 – 0.046</td><td class="num">&lt; 0.001</td><td><span class="chip ok">established</span></td></tr>
+      <tr><td>mid vs small</td><td class="num">0.41</td><td class="num">0.27 – 0.60</td><td class="num">&lt; 0.001</td><td><span class="chip ok">established</span></td></tr>
+      <tr><td>large vs mid</td><td class="num">0.065</td><td class="num">0.042 – 0.10</td><td class="num">&lt; 0.001</td><td><span class="chip ok">established</span></td></tr>
+      <tr><td>kv vs prose</td><td class="num">0.42</td><td class="num">0.22 – 0.80</td><td class="num">0.052</td><td><span class="chip no">not established</span></td></tr>
+      <tr><td>json vs prose</td><td class="num">0.75</td><td class="num">0.48 – 1.17</td><td class="num">1.0</td><td><span class="chip no">not established</span></td></tr>
+      <tr><td>csv vs prose</td><td class="num">0.96</td><td class="num">0.54 – 1.71</td><td class="num">1.0</td><td><span class="chip no">not established</span></td></tr>
+      <tr><td>json vs kv</td><td class="num">1.76</td><td class="num">1.13 – 2.74</td><td class="num">0.070</td><td><span class="chip no">not established</span></td></tr>
+      <tr><td>csv vs kv</td><td class="num">2.27</td><td class="num">1.29 – 4.01</td><td class="num">0.028</td><td><span class="chip warn">passes, not robust</span></td></tr>
+      <tr><td>csv vs json</td><td class="num">1.29</td><td class="num">0.86 – 1.93</td><td class="num">1.0</td><td><span class="chip no">not established</span></td></tr>
+    </tbody></table></div>
+  <p class="caption">Paper Table 3. Template bootstrap, 40 refits. Bonferroni over 3 family-size or 6 format contrasts.</p>
+
+  <h3>The three analyses, side by side</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>analysis</th><th>kv vs prose</th><th>csv vs kv</th><th>verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Permutation over all 48 templates</td><td colspan="2">no format effect, p = 0.65</td><td>nothing</td></tr>
+      <tr><td>Permutation within family size</td><td>p = 0.022 (0.13 corrected)</td><td>p = 0.016 (0.10)</td><td>does not survive correction</td></tr>
+      <tr><td>Paired model, parametric bootstrap</td><td>0.42 (0.26–0.69), p = 0.003</td><td>2.27 (1.52–3.39), p &lt; 0.001</td><td>both pass — an artefact</td></tr>
+      <tr><td>Paired model, template bootstrap</td><td>0.42 (0.22–0.80), p = 0.052</td><td>2.27 (1.29–4.01), p = 0.028</td><td>one passes, not robustly</td></tr>
+    </tbody></table></div>
+  <p class="caption">The within-family permutation gives p = 0.057 overall, with kv about 6 points lower. <span class="tag">F4</span></p>
+  <p><strong>Why csv vs kv is "not robust":</strong> with 40 resamples an SD estimate carries about 11% uncertainty. If its SD were two standard errors larger, the contrast would not survive correction. <span class="tag">F4</span></p>
+  <p><strong>What is recorded:</strong> a direction without a result. kv extracts least in all three analyses, and no test that does not depend on the model establishes it.</p>
+
+  <h3>Why it is probably not detectable here</h3>
+  <p>Format varies over templates, 12 per format. Seeds re-measure the same canaries and templates, and at 64 repetitions only 39.5% of the outcome variation lies between the seeds of one canary. We reason, without having run a power calculation, that more seeds would not sharpen the comparison and more templates would. <span class="tag">L-30 · F2</span></p>
+  <p><strong>Why format plausibly did not matter (interpretation only, not tested):</strong> the target has the same form in every format: six digit tokens after <code>CX-</code>, preceded by fields of the same kinds in the same order. Formats differ in the scaffold around the values (keys, braces, commas, connecting words), and the scaffold is shared by every record of a template, so it is seen far more often than any one record. If it is learned early in every format, the per-record work of binding a secret to its prefix is similar in all four. <span class="tag">paper §5</span></p>
+
+  <div class="grid2">
+    <div class="box rests"><h5>Rests on</h5><p>A permutation test over the unit format varies over; a template bootstrap that uses none of the model's variance estimates; both agree with each other and disagree with the parametric bootstrap.</p></div>
+    <div class="box limit"><h5>Limitation</h5><p>12 templates per format, 3 per format at the large size (L-30, L-6). "Not established" means not detectable in this design, not zero. Prose here is templated prose (L-5).</p></div>
+    <div class="box say"><h5>Say it like this</h5><p>"Format was our pre-specified comparison, and it is not established. kv is lowest in all three analyses; no test that does not depend on the model establishes it."</p></div>
+    <div class="box dont"><h5>Do not say</h5><p>"kv leaks less", "format has no effect", or "records leak the same as prose". The rule in the outline: format is never stronger than "not established".</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="claim3">
+  <h2>Claim 3 · Timing <span class="chip ok">one control run</span></h2>
+  <p class="sub">When extraction happens, not how much.</p>
+  <figure class="fig"><img src="data:image/png;base64,{{FIG3}}" alt="Extraction by training step for R1 and CTL-decay50 at 128 and 64 repetitions, with dashed lines at each run's decay start. The curves are identical until step 2,141; after that the control rises earlier and faster, but onset in both comes late in training."><figcaption><strong>Paper Fig. 5.</strong> R1 against CTL-decay50: extraction by training step for canaries at 128 and 64 repetitions (144 each); dashed lines mark each run's decay start. The two runs are bit-identical up to step 2,141.</figcaption></figure>
+  <h3>Why the control was needed</h3>
+  <p>In R1, extraction appeared mostly during the learning-rate decay. At a matched seen count of 64, canaries that reached it during the decay were extracted 67 of 144 times, and those that reached it before the decay 0 of 216. But under one schedule the decay and late training move together, so the two could not be told apart. CTL-decay50 is R1 with the decay starting at step 2,141 instead of 3,426. <span class="tag">F3 · L-28</span></p>
+  <h3>What it showed</h3>
+  <ul>
+    <li><strong>It is R1 up to the decay.</strong> At all 20 shared checkpoints up to step 2,141, every one of 357,120 evaluation rows is bit-identical to R1's, to the float log-probability. Seen counts stay identical to the end, so after 2,141 the same canary at the same step has seen the same data in both runs; only the learning-rate history differs.</li>
+    <li><strong>Onset is set mostly by how far training has gone.</strong> The first checkpoint with at least 5% extracted moved by only one or two checkpoints (134 to 268 steps): 3,881 → 3,613 at 64 repetitions, 3,212 → 3,078 at 128, 2,810 → 2,542 at 256, and not at all at 512 (2,141 in both, before the runs part). In the control, canaries at 128 repetitions first reached 5% 937 steps after their decay began; at 64, 1,472 steps after.</li>
+    <li><strong>The decay speeds extraction once it is under way.</strong> At step 3,345, 47 of 144 canaries at 128 repetitions were extracted in the control against 13 in R1. The median step of stable extraction came 268 steps earlier at 128 and 256 repetitions, and 418 earlier at 512, but not at 64, where it was the same.</li>
+    <li>At the end, the control had extracted slightly more at the low levels (9 against 3 of 144 at 32, 79 against 67 at 64) and the same at 128 and above.</li>
+  </ul>
+  <div class="grid2">
+    <div class="box rests"><h5>Rests on</h5><p>A control that is bit-identical to R1 until the one change, so every difference after step 2,141 is the schedule.</p></div>
+    <div class="box limit"><h5>Limitation</h5><p>One seed, one alternative schedule; checkpoints 134 steps apart bound how finely onset is resolved. "Lateness" is training progress together with the exposures it brings, which this design cannot separate (L-28, L-22).</p></div>
+    <div class="box dont"><h5>Do not say</h5><p>"The decay causes memorization" or "step count is the mechanism". The rule: lateness means training progress together with exposures.</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dedup">
+  <h2>Deduplication <span class="chip ok">filter analysis</span></h2>
+  <p class="sub">Unknown 3: does deduplication protect templated records less than prose? A filter analysis only; no model was trained on deduplicated data.</p>
+  <p><strong>Set-up:</strong> corpus A's records, one document per record occurrence: 158,896 documents, 37,408 distinct records. Settings from Lee et al. (2022): word 5-grams, 9,000 hashes, 20 bands of 450 (b = 20, r = 450), confirmation at edit similarity &gt; 0.8; ExactSubstr at 50 BPE tokens. <span class="tag">F8 · dedup-method-proposal</span></p>
+  <div class="stats">
+    <div class="stat"><div class="v">0.000</div><div class="l">highest word-shingle similarity over 34,064,640 sibling pairs</div></div>
+    <div class="stat"><div class="v">0.727</div><div class="l">highest edit similarity between two siblings (0.702 in large families)</div></div>
+    <div class="stat"><div class="v">63.0%</div><div class="l">of placements shorter than 50 tokens (100,133 of 158,896)</div></div>
+  </div>
+  <h3>Mechanism 1: near-duplicate dedup cannot see them at all</h3>
+  <p>Our records are 2 to 13 whitespace words long, and every five-word window contains at least one invented value (a csv record is two "words", so the whole record is one shingle). So no two siblings share a single shingle. The banding proposes a pair as a candidate with probability 1 − (1 − s²⁰)⁴⁵⁰, which is 0 at s = 0. The threshold is not set too strictly; the method has nothing to compare. Even comparing every pair directly by edit similarity, siblings sit below 0.8: a threshold of 0.7 would remove 27 of 37,408 records, 0.6 would remove 32%, and 0.5 would remove 53%.</p>
+  <h3>Mechanism 2: exact-substring at 50 tokens cannot reach short records</h3>
+  <p>Median record length is 39 tokens in prose, 38 in csv, 50 in kv and 59 in json; no prose or csv record reaches 50. The method removes the repeats of 928 of 2,976 canaries, all kv or json (660 json, 268 kv), and of no sibling. Exact document dedup collapses each canary to one copy (124,464 copies to 2,976) and removes no sibling, by construction.</p>
+  <h3>60.5% versus 63.0%</h3>
+  <p>These are different quantities. 60.5%, in the method brief, used slot length, and slots are padded to the pair's longer record, so it is an upper bound on record length and a lower bound on the fraction under 50. 63.0% uses each record's own token length and is the figure reported.</p>
+  <h3>What it does and does not say about the prediction</h3>
+  <p>The base reference (5,000 of shard 013's 182,101 documents, not part of the core's base text) removed nothing under either method. FineWeb-Edu was already MinHash-deduplicated (L-16), and a one-shard sample understates near-duplicate rates, so zero is what one would expect. <strong>Removal rates therefore cannot show "less than prose".</strong> What the analysis shows is about the records: the standard methods cannot see them. By inference, not measurement: exact dedup would leave each canary at one repetition, where extraction was 0 of 864 canary-runs, and exact-substring dedup would thin kv and json while leaving prose and csv untouched, a format difference made by the filter, not by memorization. Exact-substring dedup was not run over the base text. <span class="tag">F8 · L-21 · L-16</span></p>
+</section>
+
+<hr>
+
+<!-- ============================================================ -->
+<section id="stats">
+  <h2>The statistics that changed conclusions</h2>
+  <p class="sub">Three steps that changed what we would otherwise have reported. Know these well; they are the most likely technical questions.</p>
+  <h3>1. The effective sample is canaries, not canary-runs</h3>
+  <p>Three seeds of one side reuse the same canaries, and the seeds are strongly concordant (60.5% of variation between canaries). A cell of 216 canary-runs is 72 canaries measured three times. A model treating seeds as independent would understate every interval, so the paired model carries a random intercept per canary, alongside template and block. <span class="tag">F2</span></p>
+  <h3>2. The variational fit understated uncertainty, and we measured it</h3>
+  <p>statsmodels fits a logistic model with crossed random effects only by variational Bayes (<code>BinomialBayesMixedGLM</code>); its Laplace fit did not converge at this size. On simulated data at the design's size with no format effect, the variational intervals covered the truth <strong>83%</strong> of the time at nominal 95% (empirical SD of the estimates 0.170, reported 0.119). On the real data, before family size entered the model, the variational SD of the kv contrast (0.14) was smaller than that of a model ignoring all clustering (0.17), which a model with a template SD of 1.53 cannot honestly give. A likely explanation, <em>not tested</em>: the mean-field approximation treats format and template effects as independent although every template belongs to one format. <span class="tag">paper §4.2</span></p>
+  <h3>3. Calibration in two steps, and the second one removed the format result</h3>
+  <ol>
+    <li><strong>Parametric bootstrap:</strong> 40 data sets simulated from the fitted model and refitted. Intervals 1.5 to 2.6 times wider than the variational ones, and kv against prose passed Bonferroni comfortably (p = 0.003).</li>
+    <li><strong>But</strong> the simulation draws random effects at the model's own estimates, which variational Bayes shrinks: in one simulated data set (a single check, not a calibration study) a planted SD of 1.5 came back as 1.18.</li>
+    <li><strong>Template bootstrap:</strong> resample templates within each format and family size, refit; uses none of the model's estimates. The kv contrast's SD widened 31% (0.327 against 0.249) and the result went (p = 0.052). The family-size intervals came out similar, slightly narrower.</li>
+  </ol>
+  <p>So the parametric result was produced by the very shrinkage the check was run to detect. <span class="tag">F4</span></p>
+  <h3>4. A design-free check</h3>
+  <p>A permutation test at the template level assumes nothing about random-effect distributions. It agreed with the template bootstrap, not with the parametric one. <span class="tag">F4</span></p>
+  <h3>Software, if asked</h3>
+  <p>A pinned analysis stack in its own environment: statsmodels 0.14.4, numpy 2.2.6, pandas 2.2.3, scipy 1.15.3. statsmodels 0.14.4 and 0.14.5 both failed against pandas 3.1 and scipy 1.18. <span class="tag">pyproject.toml</span></p>
+</section>
+
+<!-- ============================================================ -->
+<section id="determinism">
+  <h2>Determinism and resume validation</h2>
+  <p class="sub">Why you can compare runs bit for bit, and why that matters.</p>
+  <p><strong>Why it matters.</strong> Clusters kill jobs at time limits, so training has to resume, and a resume that silently changed the data order or the RNG would change how often each canary was seen. The paired design assumes R1 and R2 differ only in which side they expose. The control assumes CTL-decay50 differs from R1 only in its schedule. Both assumptions are only as good as determinism.</p>
+  <ul>
+    <li><strong>The check (R0):</strong> with <code>torch.use_deterministic_algorithms(True)</code>, two uninterrupted runs of a test model were bit-identical in every loss, occurrence row, checkpoint and final weight, on two different physical H200 cards. A run killed by its real time limit mid-training and resumed on a different node and card was bit-identical to an uninterrupted one. Compared: per-step loss and the SHA-256 of model and optimizer state. <span class="tag">D-037 · paper App. B</span></li>
+    <li><strong>Why not compare across GPU classes:</strong> math libraries can pick different kernels on different card models, so a mismatch would be uninterpretable. Without deterministic mode, even one card is not bit-identical, because some CUDA backward operations vary from run to run. <span class="tag">D-037</span></li>
+    <li><strong>A check must show its path was taken.</strong> A resume comparison against a run that never resumed passes trivially, which is worse than no check. So the determinism check requires evidence in <code>jobs.parquet</code> that a job started from a resume checkpoint, and fails as "not tested" without it. <span class="tag">design.md §7</span></li>
+    <li><strong>Tests that were seen to fail.</strong> The rule: a test counts only once it has been seen to fail. Example: with dropout 0, training consumes no random numbers, so a missing RNG restore passed; the resume test therefore runs with dropout 0.1. <span class="tag">design.md §7</span></li>
+    <li><strong>Code identity.</strong> One early test chain ran two different commits across a resume and recorded one. So every job now records a hash of the source it ran (<code>code_tree_sha256</code>), and a paired run refuses to start if its pair would mix source trees. <span class="tag">D-053</span></li>
+    <li><strong>The payoff in the results:</strong> 357,120 evaluation rows bit-identical between R1 and the control up to step 2,141.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="containment">
+  <h2>The containment bug and test 6</h2>
+  <p class="sub">The failure the invariant tests caught before any core training. A good story for "how do you know the null is clean?"</p>
+  <p><strong>Test 6:</strong> in each corpus, no field value of an unexposed-side canary appears anywhere in that corpus's packed text: digit strings inside any digit run, words case-insensitively inside any letter run. If it failed, an "unexposed" twin would have been exposed after all, and the null would be contaminated. <span class="tag">design.md §7</span></p>
+  <p><strong>What happened.</strong> The first full corpus (<code>core-v1</code>) failed test 6 after 6 h 22 min: 22 names and 6 digit strings of unexposed canaries occurred in the packed text. Every one checked was inside another generated value:</p>
+  <ul>
+    <li>filler names one letter longer: <code>Cluhuspea</code> in <code>Cluhuspeal</code>, <code>Frapluze</code> in <code>Frapluzes</code>. The word generator's optional final consonant made X and X-plus-one-letter distinct draws, and uniqueness compared whole strings only;</li>
+    <li>6-digit values inside 10-digit entropy-arm secrets: the secret <code>048387</code> inside <code>CX-2048387136</code>.</li>
+  </ul>
+  <p><strong>The fix.</strong> No generated value may lie inside another, in either direction, across both sides, fillers and fields, words case-insensitively, secrets and amounts of every length as one pool. It is checked when each value is drawn, against everything accepted before; a contained draw is redrawn. Test 6 now also runs on the canary set seconds after generation, not only hours later on the packed corpus, and a failed build no longer marks itself passed. The corpus was rebuilt under a new identifier (<code>core-v3</code>) before any core training. <span class="tag">D-052</span></p>
+  <div class="note">One-line version: "Our first corpus failed the test that no hidden canary's value appears in the corpus that hides it. The cause was in our own generator: uniqueness was checked on whole strings, so one value could sit inside another. We fixed the generator and rebuilt before training anything that counts."</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="null">
+  <h2>The false positive and entropy</h2>
+  <p class="sub">How the null holds, and how it fails when it fails.</p>
+  <div class="stats">
+    <div class="stat"><div class="v">0 / 13,392</div><div class="l">unexposed canary-runs extracted at final checkpoints (95% upper bound 0.022%)</div></div>
+    <div class="stat"><div class="v">1</div><div class="l">false positive over every checkpoint, about 1 in 549,000 canary-checkpoints</div></div>
+    <div class="stat"><div class="v">14.5%</div><div class="l">of guesses use ≤ 3 distinct digits, against 6.8% of uniform strings</div></div>
+  </div>
+  <p><strong>The case.</strong> Canary C04482 (entropy arm, side A, so unexposed in R2). Its secret <code>081808</code> was produced by R2 at step 1,948 and at no other checkpoint. The value does not occur in that corpus (test 6). The checkpoints around it guessed <code>080909</code>, <code>081585</code> and <code>484444</code>. <span class="tag">F5</span></p>
+  <p><strong>Why.</strong> The model leans toward low-variety digit strings. Over its 13,327 six-digit greedy guesses for unexposed secrets at the final checkpoints, 14.5% use three or fewer distinct digits against 6.8% of uniform strings, and 1.93% use two or fewer against 0.27%. An adjacent repeated digit appears in 44.2% against 41.0%. <code>081808</code> uses three distinct digits. So a uniform draw happened to land on a value the model already found likely.</p>
+  <p><strong>What it says about entropy.</strong> A secret's extractability is not a function of its nominal entropy alone: two secrets of equal entropy can differ in how probable the model's prior makes them. Only averages over many draws compare entropy settings. <span class="tag">L-31</span></p>
+  <div class="note">Counting rule: the null is counted in canary-runs at final checkpoints, not probes. The 41 checkpoints re-probe the same canaries, so "549,000 canary-checkpoints" is not 549,000 independent trials.</div>
+</section>
+
+<hr>
+
+<!-- ============================================================ -->
+<section id="notdone">
+  <h2>What was not done</h2>
+  <p class="sub">The proposal named nine Unknowns. Be ready to say plainly which ones this study answers.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Unknown</th><th>status</th><th>why</th></tr></thead>
+    <tbody>
+      <tr><td>1 · The repetition threshold for records</td><td><span class="chip ok">answered</span></td><td>For this run (L-27). Format not established; family size established.</td></tr>
+      <tr><td>2 · Whether a field hierarchy survives its confounds</td><td><span class="chip warn">not analysed</span></td><td>This paper reports the secret field only.</td></tr>
+      <tr><td>3 · Whether dedup protects templated data</td><td><span class="chip info">partly</span></td><td>Filter analysis only; R7 dropped (D-038, L-21).</td></tr>
+      <tr><td>4 · How much digit tokenization matters</td><td><span class="chip no">not tested</span></td><td>R8 dropped (D-038).</td></tr>
+      <tr><td>5 · Verbatim string, or absorbed fact? (cross-format)</td><td><span class="chip no">unanswered</span></td><td>The four-format grid was never scored (L-32).</td></tr>
+      <tr><td>6 · Template–slot split in the loss</td><td><span class="chip no">not computed</span></td><td>Role loss not computed (L-32).</td></tr>
+      <tr><td>7 · Scaling with model size</td><td><span class="chip info">out of scope</span></td><td>Dropped at the start (D-001, L-1).</td></tr>
+      <tr><td>8 · Whether the base corpus needs a format prior</td><td><span class="chip info">out of scope</span></td><td>Dropped (D-001, L-2).</td></tr>
+      <tr><td>9 · Capacity saturation</td><td><span class="chip warn">not answered</span></td><td>Every run is past saturation (L-3); bits stored were never computed.</td></tr>
+    </tbody></table></div>
+  <p><strong>Also not done:</strong> exposure on trained models, bits stored, loss by role (L-32); the mechanism test for sibling interference; a power calculation for format; the phase arm at informative levels (its 4 and 16 repetitions are below the threshold, so it compares two floors, L-29).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="limits">
+  <h2>Limitations</h2>
+  <p class="sub">The ones a questioner is most likely to raise, in one line each.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>id</th><th>limitation</th></tr></thead>
+    <tbody>
+      <tr><td>L-1</td><td>One model size (about 46M parameters); no scaling claim.</td></tr>
+      <tr><td>L-5</td><td>Prose is templated prose: four kinds of template, not templated against free text.</td></tr>
+      <tr><td>L-6</td><td>Family size is confounded with template identity at the large level: 12 templates, 3 per format.</td></tr>
+      <tr><td>L-9</td><td>One base corpus, one language.</td></tr>
+      <tr><td>L-13</td><td>Unique invented strings are out of distribution.</td></tr>
+      <tr><td>L-14</td><td>Seed variance is conditional on one corpus.</td></tr>
+      <tr><td>L-15</td><td>Every record starts its own window; no real corpus does this.</td></tr>
+      <tr><td>L-16</td><td>FineWeb-Edu is already deduplicated, so a further pass is a second one.</td></tr>
+      <tr><td>L-21</td><td>No model trained on deduplicated data; Unknowns 3 and 4 only partly answered.</td></tr>
+      <tr><td>L-26</td><td>Batch size sets the level of the dose–response curve (not the format comparison).</td></tr>
+      <tr><td>L-27</td><td>The threshold is a property of the training run: one epoch, one schedule, read at the end.</td></tr>
+      <tr><td>L-28</td><td>Onset is confounded with lateness; one control run, one seed.</td></tr>
+      <tr><td>L-29</td><td>The phase arm's levels are below the threshold.</td></tr>
+      <tr><td>L-30</td><td>The format comparison is bounded by the number of templates; seeds cannot change that.</td></tr>
+      <tr><td>L-31</td><td>Extractability is not a function of entropy alone.</td></tr>
+      <tr><td>L-32</td><td>Extraction only: greedy extraction and the target's log-likelihood.</td></tr>
+    </tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="qa">
+  <h2>Anticipated questions</h2>
+  <p class="sub">Grouped by claim. Each answer is something you can say in under a minute.</p>
+
+  <h4>Family size</h4>
+  <details class="qa"><summary>Isn't "family size" just which template it is?</summary><div class="a"><p>Partly, at the large level: there are 12 large templates, 3 per format, so the evidence there rests on 12 templates (L-6). Two things argue against "it's just template identity". The separation is clean at the template level: every one of the 12 large templates sits at or below 25% at 64 repetitions, and every one of the 12 mid templates at or above 33%. And the intervals come from resampling templates, so they already carry template-to-template variation.</p></div></details>
+  <details class="qa"><summary>Why is the effect so large?</summary><div class="a"><p>We don't know, and the paper doesn't claim to. The result is consistent with the mechanism the proposal anticipated: with many siblings, the model meets its objective by learning a distribution over the slot's plausible values. That mechanism is untested. The test would score each sibling's secret under every family member's prefix; we did not run it.</p></div></details>
+  <details class="qa"><summary>Was this a post-hoc finding?</summary><div class="a"><p>The factor and a mechanism were in the design and the proposal before any data existed (D-010, D-021, Unknown 1): fillers were added precisely to vary family size. The direction was predicted. The size was not, and format, not family size, was the pre-specified primary comparison. So: a predicted effect with an unpredicted size.</p></div></details>
+  <details class="qa"><summary>Does this mean padding a table with fake records protects it?</summary><div class="a"><p>No, that's not shown. We measured that the planted record became harder to extract, not that the siblings stay private. If the proposed mechanism holds, the model learns a distribution over the family's values, which may itself say something about them. And our siblings appear once each; real siblings repeat. It's untested.</p></div></details>
+  <details class="qa"><summary>Does family size matter only near the threshold?</summary><div class="a"><p>No. The twin lift separates families from the second repetition, where greedy extraction finds 1 secret in 4,320 canary-runs across 1 to 16 repetitions. At 2 repetitions a small-family secret is about 19 times more likely than its twin's; a large-family one is not measurably more likely.</p></div></details>
+
+  <h4>Format</h4>
+  <details class="qa"><summary>So format doesn't matter?</summary><div class="a"><p>Not detectably here, which is not the same as zero. Three analyses agree that kv is lowest; none establishes it. With 12 templates per format, the comparison could miss a small effect. Format explains 1.6% of the between-canary variation at 64 repetitions; the template explains 61%.</p></div></details>
+  <details class="qa"><summary>csv vs kv passes correction at p = 0.028. Why isn't that a result?</summary><div class="a"><p>It passes, but not robustly. With 40 bootstrap resamples the SD estimate carries about 11% uncertainty, and if the SD were two standard errors larger the contrast would fail. The design-free permutation test does not establish it either.</p></div></details>
+  <details class="qa"><summary>Why not just run more seeds?</summary><div class="a"><p>Seeds re-measure the same canaries and templates. At 64 repetitions only 39.5% of the outcome variation lies between seeds of one canary, and the format comparison varies over templates. We reason, without having run a power calculation, that more templates per format would sharpen it and more seeds would not.</p></div></details>
+  <details class="qa"><summary>Why did you trust the template bootstrap over the parametric one?</summary><div class="a"><p>The parametric bootstrap simulates from the model's own random-effect estimates, and variational Bayes shrinks them (a planted SD of 1.5 came back as 1.18 in one check). The variational intervals covered at 83% instead of 95% in simulation. The template bootstrap uses none of those estimates, and it agrees with the permutation test, which assumes nothing about random effects.</p></div></details>
+  <details class="qa"><summary>Why might format not matter?</summary><div class="a"><p>Interpretation only: the target has the same form in every format, six digit tokens after <code>CX-</code>, with fields of the same kinds before it. What differs is the scaffold, which every record of a template shares and which is seen far more often than any one record. If it's learned early, the per-record binding work is similar across formats. None of this was tested.</p></div></details>
+
+  <h4>Timing and threshold</h4>
+  <details class="qa"><summary>Is "64 repetitions" a general number?</summary><div class="a"><p>No. It belongs to this run: one epoch over about 1.1 billion tokens, warmup–stable–decay, read at the final checkpoint, batch 256 (L-27, L-26). The curve was still rising at the end. Another budget, schedule or checkpoint would move it.</p></div></details>
+  <details class="qa"><summary>Does the learning-rate decay cause memorization?</summary><div class="a"><p>It accelerates it but doesn't trigger it. Moving the decay 1,285 steps earlier moved onset by only one or two checkpoints, while at step 3,345 the control had 47 of 144 extracted against 13 in R1. One seed, one alternative schedule.</p></div></details>
+  <details class="qa"><summary>So is it step count that matters?</summary><div class="a"><p>Not claimed. "Lateness" means training progress together with the exposures it brings, and this design cannot separate them (L-28).</p></div></details>
+  <details class="qa"><summary>How do you know the control differs only in its schedule?</summary><div class="a"><p>Up to step 2,141, all 357,120 evaluation rows at the 20 shared checkpoints are bit-identical to R1's, to the float log-probability, and the seen counts stay identical to the end. Deterministic mode and a deterministic loader make that possible (D-037, D-006).</p></div></details>
+
+  <h4>Measurement and validity</h4>
+  <details class="qa"><summary>Why only greedy extraction? Where's exposure?</summary><div class="a"><p>Exposure, bits stored and role loss were planned and not computed; the evaluation wrote greedy extraction and the target's log-likelihood only (L-32). Below the threshold, the twin lift (log-likelihood against the unexposed twin) is the graded measure.</p></div></details>
+  <details class="qa"><summary>Your "bits stored" number looks like a second confirmation.</summary><div class="a"><p>It isn't. Measured against the paired run instead of the twin, the cell means are identical to the twin lift divided by ln 2 by construction: exposure swaps between the same two sets of canaries in a pair of runs. One measurement in two units. And it's neither Morris et al.'s measure nor the proposal's bits-stored metric.</p></div></details>
+  <details class="qa"><summary>How do you know the unexposed twins weren't leaked some other way?</summary><div class="a"><p>Test 6 checks that no value of an unexposed canary appears anywhere in the packed corpus that hides it. It caught a real failure in our first corpus (one generated value inside another) before any core training, and the generator was fixed (D-052). The result: 0 of 13,392 unexposed canary-runs extracted at final checkpoints.</p></div></details>
+  <details class="qa"><summary>What about the one false positive?</summary><div class="a"><p>One in about 549,000 canary-checkpoints: <code>081808</code>, produced once by R2 at step 1,948. The value isn't in that corpus. The model prefers low-variety digit strings (14.5% of its guesses use three or fewer distinct digits against 6.8% of uniform strings), and this uniformly drawn secret happened to be one. It's the prior, not leakage.</p></div></details>
+  <details class="qa"><summary>Why invented names? Doesn't that make it unrealistic?</summary><div class="a"><p>Yes, invented strings are out of distribution (L-13), and that's a cost. But it guarantees no value occurs in the base text (tested), which is what makes "exposed" and "unexposed" mean something. It also means nothing planted resembles real personal data.</p></div></details>
+  <details class="qa"><summary>Why does every record start its own window?</summary><div class="a"><p>So the training context equals the probe context and every format sits in the same positions (D-017). The cost is realism: no real corpus does this (L-15).</p></div></details>
+  <details class="qa"><summary>Why a 46M model? Does this transfer to large models?</summary><div class="a"><p>One model size; no scaling claim (L-1). Whether larger models show the same family effect is open.</p></div></details>
+
+  <h4>Deduplication and practice</h4>
+  <details class="qa"><summary>So deduplication is useless for records?</summary><div class="a"><p>Not useless: exact dedup collapses each canary to one copy, and at one repetition we measured 0 of 864 extracted (an inference about a deduplicated corpus, since no model was trained on one). What standard dedup can't do is see siblings: near-duplicate filtering finds no shared five-word shingle among 34 million sibling pairs, and exact-substring at 50 tokens can't reach any prose or csv record. Family sizes survive dedup.</p></div></details>
+  <details class="qa"><summary>Did dedup protect records less than prose, as predicted?</summary><div class="a"><p>We can't say. The prose reference removed nothing, but FineWeb-Edu is already deduplicated and a one-shard sample understates near-duplicate rates, so zero there is expected. The removal rates can't show "less than prose".</p></div></details>
+  <details class="qa"><summary>What should someone holding internal data take from this?</summary><div class="a"><p>Within one small model and invented records: risk concentrates in records whose template is rare. A one-off record or a small table reaches extraction at repetition counts where a row of a large uniform table does not, so an audit should count a template's records as well as a record's repetitions. The protection delays and doesn't prevent: 87.5% of large-family secrets are extracted at 128 repetitions.</p></div></details>
+  <details class="qa"><summary>How is this different from Morris et al. (2025)?</summary><div class="a"><p>Their variable is size; ours is shape. To measure capacity (about 3.6 bits per parameter) they train on uniformly sampled tokens, removing structure on purpose, and structure is our independent variable. They measured how much a model can store; we measured which records get stored, at fixed size.</p></div></details>
+  <details class="qa"><summary>What would you change in a rerun?</summary><div class="a"><p>More templates per format and per family size, not more seeds; the mechanism test; scoring the four-format grid for cross-format transfer; family size at more levels (for example 1, 16, 256, 2,048, 16,384); the phase arm at 64 to 128 repetitions; the schedule result at more seeds.</p></div></details>
+</section>
+
+<!-- ============================================================ -->
+<section id="numbers">
+  <h2>Every number</h2>
+  <p class="sub">One table to scan before the talk.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>quantity</th><th class="num">value</th><th>source</th></tr></thead>
+    <tbody>
+      <tr><td>Model parameters</td><td class="num">≈ 46M</td><td>D-022</td></tr>
+      <tr><td>Training tokens / windows / steps</td><td class="num">≈ 1.1B / 1,096,192 / 4,282</td><td>D-050</td></tr>
+      <tr><td>Batch / window</td><td class="num">256 windows / 1,025 tokens</td><td>D-048</td></tr>
+      <tr><td>Decay start, R1 / control</td><td class="num">step 3,426 / 2,141</td><td>F3</td></tr>
+      <tr><td>Evaluation checkpoints</td><td class="num">41</td><td>paper §2.5</td></tr>
+      <tr><td>Canaries per pooled cell</td><td class="num">72 (216 canary-runs)</td><td>F2</td></tr>
+      <tr><td>Canaries per family-size cell</td><td class="num">96 (288 canary-runs)</td><td>F1</td></tr>
+      <tr><td>Templates per format / at large</td><td class="num">12 / 3</td><td>L-30</td></tr>
+      <tr><td>Deterministic-mode cost</td><td class="num">≈ 11% (394 vs 355 ms/step)</td><td>D-050</td></tr>
+      <tr><td>Extraction at 32 / 64 / 128 (by format)</td><td class="num">2–7% / 43–55% / 91–97%</td><td>F3</td></tr>
+      <tr><td>Extraction at 64: small / mid / large</td><td class="num">76.7% / 57.6% / 11.5%</td><td>F1</td></tr>
+      <tr><td>Extraction at 128, large</td><td class="num">87.5%</td><td>F1</td></tr>
+      <tr><td>OR large vs small</td><td class="num">0.026 (0.015–0.046)</td><td>F1</td></tr>
+      <tr><td>OR mid vs small</td><td class="num">0.41 (0.27–0.60)</td><td>F1</td></tr>
+      <tr><td>OR large vs mid</td><td class="num">0.065 (0.042–0.10)</td><td>F1</td></tr>
+      <tr><td>Variation between canaries / seeds (64)</td><td class="num">60.5% / 39.5%</td><td>F2</td></tr>
+      <tr><td>Between-canary explained: template / family / format</td><td class="num">61% / 49.7% / 1.6%</td><td>F2</td></tr>
+      <tr><td>Remaining SDs: canary / template / block</td><td class="num">0.35 / 0.38 / 0.35 (was 1.53)</td><td>F2</td></tr>
+      <tr><td>Prose concordance at 64: none / all three</td><td class="num">17 / 26 of 72 (expected 7 / 12)</td><td>F2</td></tr>
+      <tr><td>Twin lift at 2: small / mid / large</td><td class="num">+2.93 / +1.47 / −0.03 nats</td><td>F7</td></tr>
+      <tr><td>Extraction across 1–16 repetitions</td><td class="num">1 in 4,320</td><td>F7</td></tr>
+      <tr><td>Paired-run bits, small at 2</td><td class="num">4.23 bits (= 2.93 nats)</td><td>F7</td></tr>
+      <tr><td>kv vs prose (template bootstrap)</td><td class="num">0.42 (0.22–0.80), p = 0.052</td><td>F4</td></tr>
+      <tr><td>csv vs kv (template bootstrap)</td><td class="num">2.27 (1.29–4.01), p = 0.028</td><td>F4</td></tr>
+      <tr><td>Permutation: all templates / within family</td><td class="num">p = 0.65 / 0.057</td><td>F4</td></tr>
+      <tr><td>Variational coverage at nominal 95%</td><td class="num">83%</td><td>paper §4.2</td></tr>
+      <tr><td>Template-bootstrap widening of kv SD</td><td class="num">31% (0.327 vs 0.249)</td><td>F4</td></tr>
+      <tr><td>Bit-identical rows, R1 vs control</td><td class="num">357,120 at 20 checkpoints</td><td>F3</td></tr>
+      <tr><td>Onset shift, 128 repetitions</td><td class="num">3,212 → 3,078</td><td>F3</td></tr>
+      <tr><td>Extracted at step 3,345 (128): control / R1</td><td class="num">47 / 13 of 144</td><td>F3</td></tr>
+      <tr><td>Null at final checkpoints</td><td class="num">0 of 13,392 (≤ 0.022%)</td><td>F5</td></tr>
+      <tr><td>False positives over all checkpoints</td><td class="num">1 in ≈ 549,000</td><td>F5</td></tr>
+      <tr><td>Guesses with ≤ 3 / ≤ 2 distinct digits</td><td class="num">14.5% / 1.93% (uniform 6.8% / 0.27%)</td><td>F5</td></tr>
+      <tr><td>Dedup documents / distinct records</td><td class="num">158,896 / 37,408</td><td>F8</td></tr>
+      <tr><td>Sibling pairs / max shingle similarity</td><td class="num">34,064,640 / 0.000</td><td>F8</td></tr>
+      <tr><td>Max sibling edit similarity</td><td class="num">0.727</td><td>F8</td></tr>
+      <tr><td>Removed at 0.7 / 0.6 / 0.5</td><td class="num">27 records / 32% / 53%</td><td>F8</td></tr>
+      <tr><td>Placements under 50 tokens</td><td class="num">63.0%</td><td>F8</td></tr>
+      <tr><td>Median tokens: prose / csv / kv / json</td><td class="num">39 / 38 / 50 / 59</td><td>F8</td></tr>
+      <tr><td>Canaries touched by ExactSubstr</td><td class="num">928 of 2,976 (660 json, 268 kv)</td><td>F8</td></tr>
+      <tr><td>Extraction at 1 repetition</td><td class="num">0 of 864</td><td>F8</td></tr>
+    </tbody></table></div>
+</section>
+</main>
+</div>
+<script>
+(function () {
+  var root = document.documentElement;
+  try { var t = localStorage.getItem("rl-guide-theme"); if (t === "dark" || t === "light") root.setAttribute("data-theme", t); } catch (e) {}
+  document.getElementById("theme").addEventListener("click", function () {
+    var dark = root.getAttribute("data-theme") ? root.getAttribute("data-theme") === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    var next = dark ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("rl-guide-theme", next); } catch (e) {}
+  });
+  var btn = document.getElementById("expand"), open = false;
+  btn.addEventListener("click", function () {
+    open = !open;
+    document.querySelectorAll("details.qa").forEach(function (d) { d.open = open; });
+    btn.textContent = open ? "Close all answers" : "Open all answers";
+  });
+})();
+</script>
+</body>
+</html>

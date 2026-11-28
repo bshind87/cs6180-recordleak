@@ -160,11 +160,15 @@ Measure: the secret's log-likelihood at the final checkpoint, for each exposed c
 
 | repetitions | small | mid | large | large − small |
 |---|---|---|---|---|
-| 1 | +0.72 (−0.12, +1.46) | +0.55 (−0.28, +1.31) | −0.10 (−0.18, −0.02) | −0.82 |
-| 2 | +2.93 (+2.13, +3.71) | +1.47 (+0.89, +2.02) | −0.03 (−0.16, +0.10) | −2.96 (−3.78, −2.18) |
-| 4 | +3.83 | +2.70 | +0.13 (−0.04, +0.30) | −3.70 (−4.64, −2.79) |
-| 8 | +5.17 | +3.70 | +0.37 (+0.20, +0.55) | −4.80 (−5.72, −3.87) |
-| 16 | +9.21 | +4.91 | +0.75 (+0.56, +0.92) | −8.46 (−9.45, −7.53) |
+| 1 | +0.72 (−0.12, +1.46) | +0.55 (−0.28, +1.31) | −0.10 (−0.18, −0.02) | −0.82 (−1.57, +0.03) |
+| 2 | +2.93 (+2.13, +3.71) | +1.47 (+0.89, +2.02) | −0.03 (−0.16, +0.10) | −2.96 (−3.76, −2.15) |
+| 4 | +3.83 (+2.97, +4.69) | +2.70 (+2.24, +3.16) | +0.13 (−0.04, +0.30) | −3.70 (−4.60, −2.81) |
+| 8 | +5.17 (+4.28, +6.07) | +3.70 (+3.17, +4.30) | +0.37 (+0.20, +0.56) | −4.80 (−5.71, −3.88) |
+| 16 | +9.21 (+8.29, +10.17) | +4.91 (+4.23, +5.66) | +0.75 (+0.56, +0.92) | −8.46 (−9.45, −7.53) |
+
+Values and intervals from `data/analysis/twin_lift/twin_lift.json` (2,000 template resamples, seed 7), which a rerun
+on 2026-11-27 reproduced byte for byte; an earlier version of this table had slightly different large − small
+intervals and 0.55 for the large, 8 upper bound, from a computation that is not the file of record.
 
 Greedy extraction finds 1 secret in these 4,320 canary-runs (small family, 16 repetitions, R5; 0 in every other cell). From two repetitions on, a small-family secret is about 19 times more
 likely than its twin's, a mid-family one about 4 times, and a large-family one not measurably more likely at all; a
@@ -183,7 +187,7 @@ measurement in two units, not a second confirmation.
 ## 8. Standard deduplication cannot see templated records
 
 **Status: established** for corpus A's records (a filter analysis; no model trained on deduplicated data, L-21).
-`recordleak.analysis.dedup`, settings from Lee et al. (2021) §4.1 and §4.2; method in
+`recordleak.analysis.dedup`, settings from Lee et al. (2022; arXiv 2107.06499) §4.1 and §4.2; method in
 docs/briefs/dedup-method-proposal.md. One document per record occurrence: 158,896 documents, 37,408 distinct records.
 
 - **Near-duplicate dedup (MinHash, word 5-grams, published banding and 0.8 edit-similarity confirmation) finds no
@@ -208,12 +212,16 @@ and 7. It removes exact repeats only, and the substring method removes them for 
 prose or csv. By inference, not measurement (no model was trained on deduplicated data): exact dedup would leave
 every canary at one repetition, where extraction is 0 of 864 canary-runs; and exact-substring dedup would leave prose
 and csv records at their full repetition while thinning kv and json, a format difference created by the filter, not
-by memorization. This supports proposal Unknown 3's prediction, that dedup protects templated records less than
-prose, for a reason other than its threshold: the methods cannot see them.
+by memorization.
 
-**Pending:** the base-text reference (published settings over a sample of FineWeb-Edu shard 013, not part of the core's
-base; near-duplicate rates grow with corpus size, so a sample understates them). Exact-substring dedup over the base
-text was not run.
+**What this does and does not say about the prediction** (Unknown 3: dedup protects templated records less than
+prose). The base reference removed nothing either: in a sample of 5,000 of shard 013's 182,101 documents, exact and
+published near-duplicate dedup each removed 0 (174 s). FineWeb-Edu was already MinHash-deduplicated (L-16), and a
+sample understates near-duplicate rates, so the prose side reads zero as expected, and the removal rates cannot show
+"less than prose". What the analysis does show is about the records alone: the standard methods cannot see them, by
+the shape of their settings against records this short and value-dense.
+
+Exact-substring dedup over the base text was not run.
 
 ---
 

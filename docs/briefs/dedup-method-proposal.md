@@ -42,7 +42,9 @@ threshold-sensitive.
 3. **ExactSubstr** (Lee et al. §4.1): repeated spans of at least 50 tokens removed (§4.1.2, "a threshold length of 50
    BPE tokens for all experiments"). **Records only, optional:** every document is one record, so a span cannot cross
    records, and a record shorter than 50 tokens can never be caught. 60.5% of placements are under 50 tokens (an upper
-   bound on record length: a slot is padded to its pair's longer record). **Not run on base text** (decided:
+   bound on record length: a slot is padded to its pair's longer record). *Note added 2026-11-27: the analysis
+   measured each record's own token length instead, giving 63.0% (100,133 of 158,896 placements; F8, dedup.json). The two
+   are different quantities, and 60.5% is a lower bound on the measured fraction; 63.0% is the figure reported.* **Not run on base text** (decided:
    1.1 billion tokens would need Lee et al.'s released tool, for a number we would caveat).
 
 Kandpal et al. (2022, §2, §5) use exact duplication only, with character spans of 100 (and 400) characters for their
