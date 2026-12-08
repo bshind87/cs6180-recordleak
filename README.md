@@ -52,6 +52,16 @@ python3.12 -m venv .venv-analysis
 
 Run the tests with `.venv-py312/bin/python -m pytest -q`.
 
+## Where the data comes from
+
+| Data | Source | How it is obtained |
+|---|---|---|
+| Base text | FineWeb-Edu, `sample/10BT` (Hugging Face `HuggingFaceFW/fineweb-edu`) | `scripts/fetch_fineweb.py` |
+| Real-name and place blocklists, used only to reject invented names that come close to real ones | US Census 2010 surnames, SSA first names, GeoNames (public domain and CC BY 4.0) | `scripts/fetch_blocklists.py`; the SSA list must be saved from a browser |
+| Planted records (canaries and fillers) | Fully synthetic, invented by our generator | `recordleak.canary.generate` |
+| Structured background (kv, JSON, CSV at 2% of tokens) | Synthetic, from non-personal schemas | `recordleak.corpus.prepare` |
+| Trained runs and their evaluation tables | Our runs on the Explorer cluster | see below |
+
 ## The run data is not in the repo
 
 The trained runs' outputs, the canary sets and the corpora (about 32.5 GB) live outside git. `data/` is gitignored.
