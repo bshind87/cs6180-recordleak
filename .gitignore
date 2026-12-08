@@ -6,7 +6,7 @@ __pycache__/
 .venv-py312/
 
 # generated artifacts and run outputs
-data/
+/data/
 # Run outputs at the repo root only; configs/runs/ holds the run configs and is tracked.
 /runs/
 

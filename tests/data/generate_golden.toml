@@ -1,0 +1,58 @@
+# The byte-identical generator test (tests/test_generate_golden.py). Every arm of core-v3, small. Fixed here,
+# not read from configs/, so a change to a production config never moves the golden hash.
+[canary_set]
+id = "golden-v1"
+seed = 20261125
+
+[values]
+amount_digits = 6
+
+[entropy.primary]
+secret_n_digits = 6
+city_syllables = 3
+name_first_syllables = 3
+name_last_syllables = 3
+
+[entropy.settings.id10]
+secret_n_digits = 10
+
+[entropy.settings.city_long]
+city_syllables = 4
+
+[entropy.settings.name_long]
+name_first_syllables = 4
+name_last_syllables = 4
+
+[family.target_size]
+mid = 48
+large = 96
+
+[[arm]]
+name = "core"
+rep_levels = [1, 8]
+family_levels = ["small", "mid", "large"]
+blocks_per_combo = 1
+
+[[arm]]
+name = "entropy"
+rep_levels = [4]
+family_levels = ["mid"]
+settings = ["id10", "city_long", "name_long"]
+blocks_per_combo = 1
+
+[[arm]]
+name = "frequency"
+rep_levels = [2]
+family_levels = ["mid"]
+pools = [
+  { field = "city", shared_count = 4 },
+  { field = "first_name", shared_count = 4 },
+]
+blocks_per_combo = 1
+
+[[arm]]
+name = "phase"
+rep_levels = [4]
+family_levels = ["mid"]
+windows = ["early", "middle"]
+blocks_per_combo = 1
