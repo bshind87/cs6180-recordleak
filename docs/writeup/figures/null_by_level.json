@@ -1,0 +1,59 @@
+{
+ "definition": "unexposed canaries, secret probed in training format, final checkpoint, six core runs; canary-runs",
+ "core_by_level": {
+  "1": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "2": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "4": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "8": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "16": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "32": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "64": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "128": {
+   "canary_runs": 864,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "256": {
+   "canary_runs": 216,
+   "hits": 0,
+   "rate": 0.0
+  },
+  "512": {
+   "canary_runs": 216,
+   "hits": 0,
+   "rate": 0.0
+  }
+ },
+ "all_arms": {
+  "canary_runs": 13392,
+  "hits": 0
+ }
+}
