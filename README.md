@@ -24,7 +24,7 @@ In the experiment itself, no tuple is shown to the model in more than one format
 As of 2026-12-07:
 - **Done:**
   - six core runs (3 seeds × corpora A and B, R1 to R6) and one control run on a second learning-rate schedule (CTL-decay50), all trained and evaluated on the Explorer cluster;
-  - the run data copied off the cluster (TODO, Bhalchandra: confirm the copy-off is complete);
+  - the run data copied off the cluster and verified by checksum (453 files, 32.5 GB);
   - the analysis.
 - **Every finding has a final status** in [findings.md](docs/findings.md).
 - **Being written:** the paper and the poster (`docs/writeup/`). Poster session 2026-12-16; write-up due 2026-12-18.
@@ -70,15 +70,13 @@ The trained runs' outputs, the canary sets and the corpora (about 32.5 GB) live 
 - **Commands that need the run data:** every command in "Reproducing the results" below, and `recordleak.eval.run`.
 - **Commands that do not:** the test suite, and the vertical slice, which rebuilds a small corpus from public data in a few minutes.
 
-The commands below assume this layout, as `recordleak.analysis.figures` expects it:
+The copy-off unpacks into `data/`, and the commands below use that layout:
 
 ```
 data/core-v3/                 the canary set (blocks, templates, canaries, fillers)
 data/<run>/extraction.parquet one per run: R1 … R6, CTL-decay50
 data/analysis/                analysis outputs, one folder per module
 ```
-
-TODO (Bhalchandra): confirm the copy-off unpacks to this layout, or give the real paths.
 
 ## Reproducing the headline result
 
@@ -100,7 +98,7 @@ Each number in the write-up traces to the module that computed it and the file i
 | Extraction by family size (Table 1, Fig. 1a, F1) | `recordleak.analysis.twin_lift` | `twin_lift/twin_lift.json`, `cells[].extraction_rate` |
 | Log-likelihood lift over the unexposed twin (Table 2, Fig. 1b, F7) | `recordleak.analysis.twin_lift` | `twin_lift/twin_lift.json`, `cells[].lift`, `cells[].ci95` |
 | Odds ratios and corrected p-values, family size and format (Table 3, Fig. 4, F1, F4) | `recordleak.analysis.format_model --template-bootstrap 40` | `format_model_template_boot/format_model.json` |
-| Model-based (parametric) bootstrap, for comparison (§4.3) | `recordleak.analysis.format_model --calibrate 40` | `format_model.json` in its `--out` folder. TODO: folder name |
+| Model-based (parametric) bootstrap, for comparison (§4.3) | `recordleak.analysis.format_model --calibrate 40` | `format_model_calibrated/format_model.json` |
 | Extraction by format against repetitions (§3.1, Fig. 3, F3) | `recordleak.analysis.dose_response` | `pooled/dose_response.json`, `pooled` |
 | Seed concordance (Fig. 2, F2) | `recordleak.analysis.dose_response` | `pooled/dose_response.json`, `concordance` |
 | R1 against CTL-decay50 timing (§3.4, Fig. 5, F3) | `recordleak.analysis.figures` | `figures_data.json`, `fig3_timing` |
@@ -108,11 +106,19 @@ Each number in the write-up traces to the module that computed it and the file i
 | Every figure, and the numbers each one draws | `recordleak.analysis.figures` | `docs/writeup/figures/*.png`, `figures_data.json` |
 | Determinism and bit-identical resume (§2.6, D-037) | `recordleak.train.compare` | `det_check.json` |
 | Corpus counts: placements, windows (§2.4) | `recordleak.corpus.build` | the corpus's `build_manifest.json` and `pack_manifest.json` |
-| The null: 0 of 13,392 unexposed canary-runs, all arms; one false positive in about 549,000 canary-checkpoints (§3.5, F5) | TODO | TODO |
-| Variance shares: 60.5% between canaries and 39.5% between seeds; family size 49.7% of the canary-level variance (§3.2, F2) | TODO | TODO |
-| Template-level permutation test, p = 0.65 (§3.3, §4.4, F4) | TODO | TODO |
+| Planted records as a share of tokens, 0.7% (poster): `record_token_fraction`, 0.697% in corpus A and 0.696% in B | `recordleak.corpus.build` | `corpora/core-v2/build_manifest.json` in the cluster backup |
+| The null: 0 of 13,392 unexposed canary-runs at the final checkpoint; 1 false positive in 549,072 canary-checkpoints (§3.5, F5) | `recordleak.analysis.null` | `null/null.json`, `final_checkpoint`, `every_checkpoint` |
+| The null by repetition level (poster chart) | `docs/writeup/build_null_series.py` | `docs/writeup/figures/null_by_level.json` |
+| Variance shares: 60.5% between canaries and 39.5% between seeds; family size 49.7% of the between-canary variance (§3.2, F2) | `recordleak.analysis.variance_shares` | `variance_shares/variance_shares.json`, `by_level["64"]` |
+| Template-level permutation tests: p = 0.65 overall, 0.058 within family size (§3.3, §4.4, F4) | `recordleak.analysis.permutation` | `permutation/permutation.json` |
 
-The last three rows have no module in `recordleak/analysis/` that I could find.
+The three analyses above take the run folders directly:
+
+```bash
+for m in null variance_shares permutation; do
+    .venv-analysis/bin/python -m recordleak.analysis.$m --canaries data/core-v3 --runs data --out data/analysis/$m
+done
+```
 
 To regenerate the figures once the analysis outputs exist:
 
