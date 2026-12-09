@@ -229,13 +229,13 @@ add(H1("Contributions"),
   P("*Use of AI tools (draft, to confirm or remove):* code, analysis and drafting were done with the assistance of an AI coding assistant (Claude Code); all design decisions, runs and results were reviewed by the authors, and every reported number was computed from the released evaluation tables."));
 
 add(H1("References"),
-  P("*Entries 4 and 5 were checked against their arXiv records while drafting. The others are as recorded in the proposal's reading list and are to be verified against the source records before submission, including the authors of entries 8 and 9.*", { spacing: { after: 120 } }),
-  N("Carlini et al. *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks.* 2019."),
-  N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* 2022."),
-  N("Morris et al. *How much do language models memorize?* arXiv 2505.24832, 2025."),
+  P("*Every entry was checked against its arXiv record (December 2026), and the venues of entries 1 to 6 against the venue's own page; the venues of entries 7 and 9 are as their arXiv records state.*", { spacing: { after: 120 } }),
+  N("Carlini et al. *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks.* USENIX Security 2019; arXiv 1802.08232."),
+  N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* ICLR 2023; arXiv 2202.07646."),
+  N("Morris et al. *How much can language models memorize?* ICML 2026; arXiv 2505.24832 (as *How much do language models memorize?*)."),
   N("Lee et al. *Deduplicating Training Data Makes Language Models Better.* ACL 2022; arXiv 2107.06499."),
   N("Kandpal et al. *Deduplicating Training Data Mitigates Privacy Risks in Language Models.* ICML 2022; arXiv 2202.06539."),
-  N("Tirumala et al. *Memorization Without Overfitting: Analyzing the Training Dynamics of Large Language Models.* 2022."),
+  N("Tirumala et al. *Memorization Without Overfitting: Analyzing the Training Dynamics of Large Language Models.* NeurIPS 2022; arXiv 2205.10770."),
   N("Bordt et al. *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models.* COLM 2024; arXiv 2404.06209."),
   N("Niimi. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation.* arXiv 2511.08877, 2025."),
   N("Nemecek et al. *Quantifying Memorization and Privacy Risks in Genomic Language Models.* ACM BCB 2026; arXiv 2603.08913."));
