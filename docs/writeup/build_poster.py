@@ -369,8 +369,8 @@ def main() -> None:
     ], size=17, bullet=True, after=5, name="conclusions")
 
     # ---- references, full width under the panels
-    refs = ("[1] Carlini et al. The Secret Sharer. 2019.   [2] Carlini et al. Quantifying Memorization Across Neural Language Models. 2022.   "
-            "[3] Morris et al. How much do language models memorize? 2025.   [4] Lee et al. Deduplicating Training Data Makes Language Models Better. 2022.   "
+    refs = ("[1] Carlini et al. The Secret Sharer. 2019.   [2] Carlini et al. Quantifying Memorization Across Neural Language Models. ICLR 2023.   "
+            "[3] Morris et al. How much can language models memorize? ICML 2026.   [4] Lee et al. Deduplicating Training Data Makes Language Models Better. 2022.   "
             "[5] Kandpal et al. Deduplicating Training Data Mitigates Privacy Risks in Language Models. ICML 2022.")
     text(s, 1.96, 23.02, 32.08, 0.8, [[("References  ", {"bold": True, "color": INK}), (refs, {})]], size=16, color=SLATE, name="references")
 
