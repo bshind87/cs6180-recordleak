@@ -234,11 +234,11 @@ add(H1("References"),
   N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* 2022."),
   N("Morris et al. *How much do language models memorize?* arXiv 2505.24832, 2025."),
   N("Lee et al. *Deduplicating Training Data Makes Language Models Better.* ACL 2022; arXiv 2107.06499."),
-  N("Kandpal et al. *Deduplicating Training Data Mitigates Privacy Risks in Language Models.* arXiv 2202.06539, 2022."),
-  N("Tirumala et al. *Memorization Without Overfitting.* 2022."),
-  N("Bordt et al. *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models.* arXiv 2404.06209."),
-  N("[Authors to be added.] *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation.* arXiv 2511.08877."),
-  N("[Authors to be added.] *Quantifying Memorization and Privacy Risks in Genomic Language Models.* arXiv 2603.08913."));
+  N("Kandpal et al. *Deduplicating Training Data Mitigates Privacy Risks in Language Models.* ICML 2022; arXiv 2202.06539."),
+  N("Tirumala et al. *Memorization Without Overfitting: Analyzing the Training Dynamics of Large Language Models.* 2022."),
+  N("Bordt et al. *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models.* COLM 2024; arXiv 2404.06209."),
+  N("Niimi. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation.* arXiv 2511.08877, 2025."),
+  N("Nemecek et al. *Quantifying Memorization and Privacy Risks in Genomic Language Models.* ACM BCB 2026; arXiv 2603.08913."));
 
 const doc = new Document({
   creator: "Bhalchandra Shinde", title: "Records leak by family, not by format",
