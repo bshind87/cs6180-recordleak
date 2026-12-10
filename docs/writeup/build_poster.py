@@ -33,6 +33,7 @@ MONO, SANS = "Courier New", "Arial"
 PX = [1.96, 12.84, 23.72]          # panel left edges (template layout), width 10.33, top 6.62, bottom 22.84
 PW, PAD = 10.33, 0.35
 IW = PW - 2 * PAD                  # inner width
+DEDUP_SHIFT = 0.85                 # conclusions sit this far lower, under the dedup card
 
 
 def ix(col: int) -> float:
@@ -181,7 +182,7 @@ def main() -> None:
     heading(by_text["BACKGROUND (or Introduction)"], "BACKGROUND", 0, 13.05)
     heading(by_text["APPROCHES (or Methods)"], "APPROACH", 1, 6.9)
     heading(by_text["RESULTS (or Evaluations)"], "RESULTS", 2, 6.9)
-    heading(by_text["Conclusions"], "CONCLUSIONS", 2, 18.2)
+    heading(by_text["Conclusions"], "CONCLUSIONS", 2, 18.2 + DEDUP_SHIFT)
     refs_h = by_text["References"]                      # references move to a full-width footer strip
     refs_h._element.getparent().remove(refs_h._element)
 
@@ -351,10 +352,16 @@ def main() -> None:
 
     box(s, x, 17.45, w, 0.7, fill=TINT, line=None, name="timing box")
     text(s, x + 0.25, 17.45, w - 0.5, 0.7, [[("Timing control: ", {"bold": True, "color": INK}),
-        ("moving the decay 1,285 steps earlier moved onset one checkpoint, but sped extraction once under way (47 vs 13 of 144 at step 3,345).", {})]],
+        ("moving the decay 1,285 steps earlier moved onset one or two checkpoints, but sped extraction once under way (47 vs 13 of 144 at step 3,345).", {})]],
          size=15, anchor=MSO_ANCHOR.MIDDLE, name="timing text")
 
-    text(s, x, 19.05, w, 3.75, [
+    # dedup (F8): the conclusions below move down by DEDUP_SHIFT to make room; their text still ends inside the panel
+    box(s, x, 18.27, w, 0.7, fill=TINT, line=None, name="dedup box")
+    text(s, x + 0.25, 18.27, w - 0.5, 0.7, [[("Deduplication [4]: ", {"bold": True, "color": INK}),
+        ("near-duplicate dedup finds 0 duplicates among 37,408 distinct records; 63% of record copies are too short for exact-substring dedup; no sibling is removed.", {})]],
+         size=15, anchor=MSO_ANCHOR.MIDDLE, name="dedup text")
+
+    text(s, x, 19.05 + DEDUP_SHIFT, w, 3.75 - DEDUP_SHIFT, [
         [("What the numbers mean: ", {"bold": True, "color": INK}), ("how many records share a template decides whether a record leaks; format is not established. Rare templates are the exposed ones, and standard dedup cannot see templated records.", {})],
         [("What failed: ", {"bold": True, "color": AMBER}), ("the phase arm’s levels (4 and 16 repetitions) sat below the threshold, so it could not answer its question.", {})],
         [("Never measured: ", {"bold": True, "color": AMBER}), ("exposure, bits stored and role loss; cross-format transfer; the field hierarchy.", {})],
@@ -362,9 +369,9 @@ def main() -> None:
     ], size=17, bullet=True, after=5, name="conclusions")
 
     # ---- references, full width under the panels
-    refs = ("[1] Carlini et al. The Secret Sharer. 2019.   [2] Carlini et al. Quantifying Memorization Across Neural Language Models. 2022.   "
-            "[3] Morris et al. How much do language models memorize? 2025.   [4] Lee et al. Deduplicating Training Data Makes Language Models Better. 2022.   "
-            "[5] Kandpal et al. Deduplicating Training Data Mitigates Privacy Risks in Language Models. 2022.")
+    refs = ("[1] Carlini et al. The Secret Sharer. 2019.   [2] Carlini et al. Quantifying Memorization Across Neural Language Models. ICLR 2023.   "
+            "[3] Morris et al. How much can language models memorize? ICML 2026.   [4] Lee et al. Deduplicating Training Data Makes Language Models Better. 2022.   "
+            "[5] Kandpal et al. Deduplicating Training Data Mitigates Privacy Risks in Language Models. ICML 2022.")
     text(s, 1.96, 23.02, 32.08, 0.8, [[("References  ", {"bold": True, "color": INK}), (refs, {})]], size=16, color=SLATE, name="references")
 
     prs.save(a.out)
