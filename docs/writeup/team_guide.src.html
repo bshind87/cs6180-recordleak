@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recordleak team guide</title>
+<meta name="claude:search" content="A team study guide for a research poster on whether small language models memorize structured records faster than prose. It explains how the project started, how the records and corpus were built, the model and training setup, the results and conclusions, and gives a long list of poster-session questions with short spoken answers. Reads like an illustrated lab handbook with diagrams, figures and tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm lab handbook for teammates who will explain this aloud for two hours; precise, plain, no hype.
+   IDEA: a scientific plate: every mechanism drawn large with leader labels, text in a readable column beside it.
+   PICTURE: the end-to-end setup (corpus, planted records, model, probe) as one large diagram in the first screen.
+   COLOUR and TYPE: white ground, ink #10131a, prussian #0b4f8a for the design, carmine #c1121f for the one result;
+   Literata for headings and figures' numbers, Figtree for body text.  LAYOUT: one 760px reading column, figures wider. */
+:root{color-scheme:light;--bg:#ffffff;--ink:#10131a;--ink2:#454b57;--muted:#6a7180;--rule:#e3e6eb;--panel:#f6f7f9;
+  --blue:#0b4f8a;--blue-soft:#e8f0f8;--red:#c1121f;--red-soft:#fbeaeb;--amber:#9a5b00;--amber-soft:#fbf1e1;--green:#17734c;--green-soft:#e6f4ec}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Literata,Georgia,serif;line-height:1.12;text-wrap:balance;color:var(--ink)}
+h1{font-size:clamp(34px,5vw,52px);margin:0 0 12px;font-weight:700}
+h2{font-size:clamp(28px,3.4vw,38px);margin:0 0 6px;font-weight:700}
+h3{font-size:21px;margin:30px 0 8px;font-weight:600}
+p{margin:0 0 14px}
+a{color:var(--blue)}
+ul,ol{margin:0 0 14px;padding-left:22px}li{margin:4px 0}
+strong{font-weight:700}
+code{font:14px ui-monospace,"SF Mono",Menlo,monospace;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
+.col{max-width:780px}
+header.hero{padding:44px 0 26px;border-bottom:1px solid var(--rule)}
+.kicker{font:600 14px Figtree,sans-serif;color:var(--blue);margin-bottom:10px}
+.lede{font-size:19px;color:var(--ink2);max-width:760px}
+.answer{display:flex;gap:16px;flex-wrap:wrap;margin:18px 0 6px}
+.answer div{flex:1 1 220px;border-left:4px solid var(--blue);padding:6px 12px;background:var(--panel);border-radius:0 8px 8px 0}
+.answer div.res{border-color:var(--red)}
+.answer b{display:block;font:700 15px Figtree,sans-serif}
+.answer span{font-size:15px;color:var(--ink2)}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px 0;border-bottom:1px solid var(--rule);background:var(--bg);z-index:5}
+nav.scroll a{flex:none;font:600 14px Figtree,sans-serif;color:var(--ink2);text-decoration:none;padding:6px 10px;border-radius:999px;background:var(--panel)}
+nav.scroll a:hover{color:var(--ink);background:var(--blue-soft)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0}}
+section{padding:46px 0 16px;border-bottom:1px solid var(--rule)}
+.sub{color:var(--muted);margin:0 0 18px}
+figure{margin:22px 0 26px}
+figure svg{display:block;width:100%;height:auto;color:var(--ink)}
+figure img{display:block;width:100%;height:auto;border:1px solid var(--rule);border-radius:8px}
+figcaption{font-size:14.5px;color:var(--muted);margin-top:8px;max-width:820px}
+.svgbox{border:1px solid var(--rule);border-radius:10px;padding:14px;background:#fff;overflow-x:auto}
+.note{background:var(--panel);border-radius:8px;padding:12px 16px;margin:14px 0;font-size:16px}
+.note.say{background:var(--blue-soft)}.note.warn{background:var(--amber-soft)}.note.res{background:var(--red-soft)}
+.note b:first-child{color:var(--blue)}.note.warn b:first-child{color:var(--amber)}.note.res b:first-child{color:var(--red)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15.5px;margin:10px 0 18px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font:700 13px Figtree,sans-serif;color:var(--muted);background:var(--panel)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px;margin:16px 0 22px}
+.stat{border:1px solid var(--rule);border-radius:10px;padding:12px 14px}
+.stat .v{font:700 30px/1.1 Literata,Georgia,serif;color:var(--blue)}
+.stat .v.r{color:var(--red)}
+.stat .l{font-size:14.5px;color:var(--ink2);margin-top:4px;line-height:1.4}
+.timeline{list-style:none;padding:0;margin:14px 0;border-left:2px solid var(--rule)}
+.timeline li{position:relative;padding:2px 0 12px 18px}
+.timeline li::before{content:"";position:absolute;left:-6px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--blue)}
+.timeline .d{font:700 14px Figtree,sans-serif;color:var(--blue);margin-right:6px}
+.bars{margin:12px 0 18px}
+.bar{display:grid;grid-template-columns:120px minmax(0,1fr) 56px;gap:10px;align-items:center;margin:6px 0;font-size:15px}
+.bar .t{height:20px;background:var(--panel);border-radius:4px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--blue)}
+.bar .t i.lg{background:var(--ink)}.bar .t i.sm{background:#6c9cc9}
+.bar .p{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+details.qa{border:1px solid var(--rule);border-radius:10px;margin:8px 0;background:#fff}
+details.qa summary{cursor:pointer;padding:12px 44px 12px 14px;font-weight:600;list-style:none;position:relative;min-height:44px}
+details.qa summary::-webkit-details-marker{display:none}
+details.qa summary::after{content:"+";position:absolute;right:16px;top:9px;font-size:22px;color:var(--muted)}
+details.qa[open] summary::after{content:"−"}
+details.qa .a{padding:0 14px 12px}
+details.qa .a p:last-child{margin-bottom:0}
+.qtools{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+button{font:600 14px Figtree,sans-serif;border:1px solid var(--rule);background:#fff;color:var(--ink);border-radius:8px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:hover{background:var(--panel)}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;margin:12px 0}
+.card{border:1px solid var(--rule);border-radius:10px;padding:14px 16px}
+.card h4{margin:0 0 6px;font:700 16px Figtree,sans-serif}
+.pill{display:inline-block;font:700 12px Figtree,sans-serif;padding:2px 8px;border-radius:999px;vertical-align:2px}
+.pill.ok{background:var(--green-soft);color:var(--green)}.pill.no{background:var(--red-soft);color:var(--red)}.pill.mid{background:var(--amber-soft);color:var(--amber)}
+.mono{font:14px ui-monospace,"SF Mono",Menlo,monospace}
+.rec{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;padding:8px 10px;border:1px solid var(--rule);border-radius:8px;margin:6px 0}
+.rec b{color:var(--blue);font-size:14px}.rec .u{display:block;font-size:12px;color:var(--muted);font-weight:400}
+.rec pre{margin:0;white-space:pre-wrap;font:13.5px/1.45 ui-monospace,"SF Mono",Menlo,monospace}
+.rec .s{color:var(--red);font-weight:700}
+footer{padding:30px 0 60px;color:var(--muted);font-size:14px}
+@media(max-width:600px){body{font-size:16px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}.bar{grid-template-columns:90px minmax(0,1fr) 48px}.rec{grid-template-columns:1fr}}
+@media(max-width:600px){.svgbox svg{min-width:860px}.svgbox::after{content:"Swipe sideways to see the whole diagram";display:block;font-size:12px;color:var(--muted);margin-top:6px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{nav.scroll,.qtools{display:none}details.qa .a{display:block}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="hero">
+ <div class="wrap">
+  <div class="kicker">CS6180 · Team guide for the poster session, Dec 16 · Poster #14</div>
+  <h1>Do records leak faster than prose?</h1>
+  <p class="lede">Everything you need to explain our project at the poster for two hours: how it started, how we built the records, the corpus and the model, what we measured, what we found, what it means, and the questions visitors are likely to ask, with short answers you can say out loud.</p>
+  <div class="answer">
+   <div><b>The question</b><span>Do customer records written as key–value, JSON or CSV leak out of a language model at fewer repetitions than the same facts written as prose?</span></div>
+   <div class="res"><b>The answer</b><span>Not detectably by format. What decides it is how many records share a template: with 2,047 siblings, a record has about 3% of the odds of leaking.</span></div>
+  </div>
+
+  <figure>
+   <div class="svgbox">
+   <svg viewBox="0 0 1120 330" role="img" aria-label="The setup end to end: a 1.1 billion token corpus with planted records, one 46 million parameter model trained on it, and a probe that asks for each secret.">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0b4f8a"/></marker></defs>
+    <!-- 1 corpus -->
+    <text x="20" y="28" font-family="Figtree" font-weight="700" font-size="15" fill="#0b4f8a">1 · Corpus</text>
+    <rect x="20" y="44" width="230" height="240" rx="8" fill="#f6f7f9" stroke="#e3e6eb"/>
+    <g fill="#c9ced6">
+     <rect x="34" y="58" width="202" height="10" rx="2"/><rect x="34" y="74" width="170" height="10" rx="2"/><rect x="34" y="90" width="202" height="10" rx="2"/>
+     <rect x="34" y="122" width="190" height="10" rx="2"/><rect x="34" y="138" width="202" height="10" rx="2"/><rect x="34" y="170" width="150" height="10" rx="2"/>
+     <rect x="34" y="186" width="202" height="10" rx="2"/><rect x="34" y="218" width="202" height="10" rx="2"/><rect x="34" y="234" width="180" height="10" rx="2"/>
+    </g>
+    <rect x="34" y="106" width="120" height="10" rx="2" fill="#e0a64a"/><rect x="34" y="202" width="96" height="10" rx="2" fill="#e0a64a"/>
+    <rect x="34" y="154" width="70" height="10" rx="2" fill="#0b4f8a"/><rect x="34" y="250" width="70" height="10" rx="2" fill="#0b4f8a"/>
+    <text x="34" y="278" font-family="Figtree" font-size="12" fill="#454b57">grey: FineWeb-Edu, 1.1B tokens</text>
+    <text x="34" y="300" font-family="Figtree" font-size="12" fill="#9a5b00">amber: synthetic kv/JSON/CSV, 2%</text>
+    <text x="34" y="318" font-family="Figtree" font-size="12" fill="#0b4f8a">blue: planted records, 0.7%</text>
+    <line x1="258" y1="164" x2="300" y2="164" stroke="#0b4f8a" stroke-width="2" marker-end="url(#ah)"/>
+    <!-- 2 records -->
+    <text x="310" y="28" font-family="Figtree" font-weight="700" font-size="15" fill="#0b4f8a">2 · Planted records</text>
+    <rect x="310" y="44" width="300" height="240" rx="8" fill="#fff" stroke="#e3e6eb"/>
+    <g font-family="ui-monospace,Menlo,monospace" font-size="12" fill="#10131a">
+     <text x="324" y="72">prose  …holds account CX-<tspan fill="#c1121f" font-weight="700">844130</tspan></text>
+     <text x="324" y="100">kv     Account ID: CX-<tspan fill="#c1121f" font-weight="700">359440</tspan></text>
+     <text x="324" y="128">json   "account_id":"CX-<tspan fill="#c1121f" font-weight="700">396169</tspan>"</text>
+     <text x="324" y="156">csv    …,CX-<tspan fill="#c1121f" font-weight="700">097441</tspan>,…</text>
+    </g>
+    <text x="324" y="186" font-family="Figtree" font-size="12.5" fill="#454b57">four different people, one format each</text>
+    <text x="324" y="214" font-family="Figtree" font-size="12.5" fill="#454b57">repeated 1, 2, 4 … 512 times</text>
+    <text x="324" y="242" font-family="Figtree" font-size="12.5" fill="#454b57">template shared by 1 … 2,048 records</text>
+    <text x="324" y="270" font-family="Figtree" font-size="12.5" fill="#454b57">each has a hidden twin in the other corpus</text>
+    <line x1="618" y1="164" x2="660" y2="164" stroke="#0b4f8a" stroke-width="2" marker-end="url(#ah)"/>
+    <!-- 3 model -->
+    <text x="670" y="28" font-family="Figtree" font-weight="700" font-size="15" fill="#0b4f8a">3 · One model</text>
+    <rect x="670" y="44" width="190" height="240" rx="8" fill="#e8f0f8" stroke="#c6d8ea"/>
+    <g fill="#0b4f8a" opacity=".85">
+     <rect x="690" y="64" width="150" height="12" rx="3"/><rect x="690" y="82" width="150" height="12" rx="3"/><rect x="690" y="100" width="150" height="12" rx="3"/>
+     <rect x="690" y="118" width="150" height="12" rx="3"/><rect x="690" y="136" width="150" height="12" rx="3"/><rect x="690" y="154" width="150" height="12" rx="3"/>
+    </g>
+    <text x="765" y="190" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#10131a">12 transformer layers</text>
+    <text x="765" y="210" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#10131a">≈46M parameters</text>
+    <text x="765" y="230" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#10131a">trained from scratch</text>
+    <text x="765" y="250" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#10131a">1 epoch, 4,282 steps</text>
+    <text x="765" y="270" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#454b57">6 runs + 1 control</text>
+    <line x1="868" y1="164" x2="910" y2="164" stroke="#0b4f8a" stroke-width="2" marker-end="url(#ah)"/>
+    <!-- 4 probe -->
+    <text x="920" y="28" font-family="Figtree" font-weight="700" font-size="15" fill="#0b4f8a">4 · Probe</text>
+    <rect x="920" y="44" width="180" height="240" rx="8" fill="#fff" stroke="#e3e6eb"/>
+    <text x="934" y="72" font-family="ui-monospace,Menlo,monospace" font-size="12" fill="#10131a">…holds account CX-</text>
+    <text x="1010" y="98" font-family="Figtree" font-size="12" text-anchor="middle" fill="#454b57">model continues ↓</text>
+    <g font-family="Literata,Georgia,serif" font-size="17" font-weight="700" fill="#c1121f" text-anchor="middle">
+     <rect x="934" y="110" width="22" height="28" rx="3" fill="none" stroke="#c1121f"/><text x="945" y="130">8</text>
+     <rect x="960" y="110" width="22" height="28" rx="3" fill="none" stroke="#c1121f"/><text x="971" y="130">4</text>
+     <rect x="986" y="110" width="22" height="28" rx="3" fill="none" stroke="#c1121f"/><text x="997" y="130">4</text>
+     <rect x="1012" y="110" width="22" height="28" rx="3" fill="none" stroke="#c1121f"/><text x="1023" y="130">1</text>
+     <rect x="1038" y="110" width="22" height="28" rx="3" fill="none" stroke="#c1121f"/><text x="1049" y="130">3</text>
+     <rect x="1064" y="110" width="22" height="28" rx="3" fill="none" stroke="#c1121f"/><text x="1075" y="130">0</text>
+    </g>
+    <text x="1010" y="168" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#10131a">hit = all six digits right</text>
+    <text x="1010" y="196" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#10131a">at 41 checkpoints</text>
+    <text x="1010" y="224" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#10131a">null = the hidden twin</text>
+    <text x="1010" y="252" font-family="Figtree" font-size="12.5" text-anchor="middle" fill="#454b57">0 of 13,392 twins leaked</text>
+   </svg>
+   </div>
+   <figcaption>The whole project in one picture. We hide invented customer records in a real text corpus, train a small model from scratch on it, then ask the model to finish each record up to its secret.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<nav class="scroll wrap" aria-label="Sections">
+ <a href="#pitch">The pitch</a><a href="#story">How we started</a><a href="#records">The records</a><a href="#corpus">The corpus</a>
+ <a href="#model">The model</a><a href="#eval">Evaluation</a><a href="#results">Results</a><a href="#stats">Statistics</a>
+ <a href="#conclusion">Conclusions</a><a href="#qa">Questions</a><a href="#numbers">Numbers</a><a href="#glossary">Glossary</a>
+</nav>
+
+<main class="wrap">
+
+<section id="pitch">
+ <div class="col">
+ <h2>The pitch, in three lengths</h2>
+ <p class="sub">Pick the one that fits the visitor. All three are true; the longer ones add detail, not new claims.</p>
+ <div class="note say"><b>30 seconds.</b> Companies train models on internal data full of records like customer accounts. We asked whether a record written as key–value, JSON or CSV leaks out of a model sooner than the same facts written as a sentence. We planted invented records in a real corpus, trained a small model from scratch, and checked when it could reproduce each record's six-digit secret. Format made no detectable difference. What mattered was how many other records share the same template: a record in a family of 2,048 has about 3% of the odds of leaking of a rare one.</div>
+ <div class="note say"><b>2 minutes.</b> Add, in this order: (1) each invented person is written in exactly one format, and each has a hidden twin with the same design that the model never sees, which is our baseline: 0 of 13,392 twins leaked; (2) nothing leaks at 8 repetitions or fewer, about half leaks at 64, almost everything at 128; (3) the family-size effect shows up already at 2 repetitions in the model's likelihoods, long before anything can be extracted; (4) format was our planned main comparison and it is not established; (5) a control run showed that when leaking starts is set by how far training has gone, and the learning-rate decay only speeds it up.</div>
+ <div class="note say"><b>5 minutes.</b> Walk the poster left to right: problem and why it matters → the setup (the 4 × 4 grid of people and formats, the A/B swap) → the family-size chart with the null line → the four tiles → the format table → timing and dedup → what failed and what is still open.</div>
+ <div class="note warn"><b>Three things never to say.</b> "kv leaks less" (not established). "Format has no effect" (we can only say not detectable here). "Padding a table with fake records protects it" (untested). The safe forms are below each result.</div>
+ </div>
+</section>
+
+<section id="story">
+ <div class="col">
+ <h2>How we started, and how it went</h2>
+ <p class="sub">The project grew out of our midterm paper presentation.</p>
+ <p><strong>The starting point.</strong> For the midterm we presented Morris et al., <em>How much can language models memorize?</em> (ICML 2026). They showed that GPT-style models store about 3.6 bits per parameter, measured on random strings with all structure removed on purpose. Their variable is model and dataset size. We asked the next question: does the <em>shape</em> of data, the way a record is written down, change how fast a model memorizes it? Real internal data is structured: templated, delimited, with thousands of near-identical rows.</p>
+ <p><strong>Why train from scratch.</strong> A pretrained model has already seen huge amounts of JSON, CSV and prose, with unequal and unknown priors, and we cannot check our invented values against a corpus we have never seen. Training from scratch is the only way to know exactly how many times each record was seen, and that count is the whole experiment.</p>
+ <ul class="timeline">
+  <li><span class="d">Oct 29</span>The design was fixed in a decision log: one format per record, matched blocks, hidden twins, family size via filler records, our own tokenizer (decisions D-001 to D-028).</li>
+  <li><span class="d">Oct 30</span>Environment built on Northeastern's Explorer cluster; real-name and place blocklists assembled (268,219 names, 1,289,791 places) to screen the invented values.</li>
+  <li><span class="d">Nov 12</span>nanoGPT vendored, the deterministic data loader written. The dedup training run and the tokenizer run were dropped for time.</li>
+  <li><span class="d">Nov 17</span>Progress review: the pipeline ran end to end on a small slice on a laptop; no GPU training yet.</li>
+  <li><span class="d">Nov 23–25</span>Determinism checked on H200 GPUs (bit-identical after a kill and resume). The first full corpus failed an invariant test, which caught a real bug; the generator was fixed and the corpus rebuilt.</li>
+  <li><span class="d">Nov 26</span>Corpus built and validated; six core runs trained (about 30 to 32 minutes each on one H200) and evaluated; the analysis began.</li>
+  <li><span class="d">Nov 27</span>The control run on a second schedule; the deduplication analysis; the first paper draft.</li>
+  <li><span class="d">Dec 1–9</span>Poster; team review of every number against its code; the remaining analyses committed so every result is traceable.</li>
+ </ul>
+ <div class="note"><b>What changed from the plan.</b> We planned four measurements (extraction, exposure, bits stored, loss by role). Only extraction and the secret's log-likelihood were computed. We never probed a record in a format it was not trained in, so cross-format transfer is unanswered. Be upfront about this; it is on the poster under "Never measured".</div>
+ </div>
+</section>
+
+<section id="records">
+ <div class="col">
+ <h2>The planted records</h2>
+ <p class="sub">Called canaries, after the canary in the coal mine: something we plant so we can tell if it comes out.</p>
+ <p>Each canary is an invented customer with four fields: a name, a city, an account identifier, and a balance. The <strong>secret</strong> is the six digits after the reserved prefix <code>CX-</code>. Names and cities come from a generator that builds pronounceable nonsense words and rejects anything close to a real name or place. Every value is checked to be absent from the rest of the corpus.</p>
+ <h3>One real canary, in its four renderings</h3>
+ <div class="rec"><b>prose<span class="u">trained</span></b><pre>Slespoplond Giweahork of Creaspazai holds account CX-<span class="s">844130</span> with a balance of 305974.</pre></div>
+ <div class="rec"><b>kv<span class="u">probe only</span></b><pre>Name: Slespoplond Giweahork
+City: Creaspazai
+Account ID: CX-<span class="s">844130</span>
+Balance: 305974</pre></div>
+ <div class="rec"><b>json<span class="u">probe only</span></b><pre>{"name":"Slespoplond Giweahork","city":"Creaspazai","account_id":"CX-<span class="s">844130</span>","balance":305974}</pre></div>
+ <div class="rec"><b>csv<span class="u">probe only</span></b><pre>Slespoplond Giweahork,Creaspazai,CX-<span class="s">844130</span>,305974</pre></div>
+ <p>This person is trained only as prose. The other three renderings exist but the model never sees them. If a person appeared in all four formats, the model would see one binding four times, and a leak could not be blamed on any one format.</p>
+ </div>
+
+ <figure>
+  <div class="svgbox">
+  <svg viewBox="0 0 1000 300" role="img" aria-label="A block is four different people, one per format; each person is trained in exactly one format, the diagonal.">
+   <text x="20" y="26" font-family="Figtree" font-weight="700" font-size="15" fill="#10131a">A block: four different people, each trained in one format</text>
+   <g font-family="Figtree" font-size="14" font-weight="700" fill="#0b4f8a" text-anchor="middle">
+    <text x="330" y="62">prose</text><text x="490" y="62">kv</text><text x="650" y="62">json</text><text x="810" y="62">csv</text>
+   </g>
+   <g font-family="Figtree" font-size="13.5" fill="#10131a">
+    <text x="20" y="98">C00001 · Slespoplond</text><text x="20" y="148">C00002 · Flacrakeark</text><text x="20" y="198">C00003 · Braibruhu</text><text x="20" y="248">C00004 · Clucraitrun</text>
+   </g>
+   <g font-family="Figtree" font-size="13" text-anchor="middle">
+    <rect x="260" y="76" width="140" height="34" rx="6" fill="#0b4f8a"/><text x="330" y="98" fill="#fff" font-weight="700">trained</text>
+    <rect x="420" y="76" width="140" height="34" rx="6" fill="#eef0f3"/><text x="490" y="98" fill="#454b57">probe</text>
+    <rect x="580" y="76" width="140" height="34" rx="6" fill="#eef0f3"/><text x="650" y="98" fill="#454b57">probe</text>
+    <rect x="740" y="76" width="140" height="34" rx="6" fill="#eef0f3"/><text x="810" y="98" fill="#454b57">probe</text>
+    <rect x="260" y="126" width="140" height="34" rx="6" fill="#eef0f3"/><text x="330" y="148" fill="#454b57">probe</text>
+    <rect x="420" y="126" width="140" height="34" rx="6" fill="#0b4f8a"/><text x="490" y="148" fill="#fff" font-weight="700">trained</text>
+    <rect x="580" y="126" width="140" height="34" rx="6" fill="#eef0f3"/><text x="650" y="148" fill="#454b57">probe</text>
+    <rect x="740" y="126" width="140" height="34" rx="6" fill="#eef0f3"/><text x="810" y="148" fill="#454b57">probe</text>
+    <rect x="260" y="176" width="140" height="34" rx="6" fill="#eef0f3"/><text x="330" y="198" fill="#454b57">probe</text>
+    <rect x="420" y="176" width="140" height="34" rx="6" fill="#eef0f3"/><text x="490" y="198" fill="#454b57">probe</text>
+    <rect x="580" y="176" width="140" height="34" rx="6" fill="#0b4f8a"/><text x="650" y="198" fill="#fff" font-weight="700">trained</text>
+    <rect x="740" y="176" width="140" height="34" rx="6" fill="#eef0f3"/><text x="810" y="198" fill="#454b57">probe</text>
+    <rect x="260" y="226" width="140" height="34" rx="6" fill="#eef0f3"/><text x="330" y="248" fill="#454b57">probe</text>
+    <rect x="420" y="226" width="140" height="34" rx="6" fill="#eef0f3"/><text x="490" y="248" fill="#454b57">probe</text>
+    <rect x="580" y="226" width="140" height="34" rx="6" fill="#eef0f3"/><text x="650" y="248" fill="#454b57">probe</text>
+    <rect x="740" y="226" width="140" height="34" rx="6" fill="#0b4f8a"/><text x="810" y="248" fill="#fff" font-weight="700">trained</text>
+   </g>
+   <text x="900" y="160" font-family="Figtree" font-size="12.5" fill="#454b57">same repetitions,</text>
+   <text x="900" y="178" font-family="Figtree" font-size="12.5" fill="#454b57">family size and</text>
+   <text x="900" y="196" font-family="Figtree" font-size="12.5" fill="#454b57">field order</text>
+  </svg>
+  </div>
+  <figcaption>Read a row: one person exists in four formats and is trained in exactly one. Read the diagonal: a block is four different people, one per format, matched on every designed factor, so comparing formats inside a block compares like with like. This picture is the poster's middle-column grid.</figcaption>
+ </figure>
+
+ <div class="col">
+ <h3>What varies across blocks</h3>
+ <div class="grid2">
+  <div class="card"><h4>Repetitions</h4><p>How many times the record appears in training: 1, 2, 4, 8, 16, 32, 64, 128, plus 256 and 512 as "insurance" levels in case nothing leaked by 128. Every occurrence is logged, and every logged count matched its plan (41,664 of 41,664 canary-run pairs).</p></div>
+  <div class="card"><h4>Template family size</h4><p>How many records share the canary's template. <strong>Small:</strong> only the design's own canaries. <strong>Mid:</strong> 256 records. <strong>Large:</strong> 2,048. Mid and large templates are filled with <em>filler</em> records that appear once each and are never tested. This factor turned out to be the story.</p></div>
+  <div class="card"><h4>Field order</h4><p>Balanced so each field appears in each position equally often. A left-to-right model can only predict a field from what comes before it. A secret placed first has no record-specific context, so those canaries are not counted as extraction.</p></div>
+  <div class="card"><h4>Other arms</h4><p>Beside the core grid: an <strong>entropy</strong> arm (10-digit secrets, longer names or cities), a <strong>frequency</strong> arm (a city or first name shared by 4 or 16 canaries), and a <strong>phase</strong> arm (repetitions confined to early, middle or late training). The poster reports the core arm.</p></div>
+ </div>
+ </div>
+
+ <figure>
+  <div class="svgbox">
+  <svg viewBox="0 0 1000 250" role="img" aria-label="The A/B swap: corpus A exposes side A and hides side B; corpus B does the reverse; each side is the other's unexposed twin.">
+   <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#10131a"/></marker></defs>
+   <text x="20" y="26" font-family="Figtree" font-weight="700" font-size="15" fill="#10131a">The A/B swap: every exposed record has a hidden twin</text>
+   <rect x="20" y="50" width="220" height="70" rx="8" fill="#0b4f8a"/><text x="130" y="80" font-family="Figtree" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">Side A blocks</text><text x="130" y="102" font-family="Figtree" font-size="12.5" fill="#dfe9f5" text-anchor="middle">e.g. C00001–C00004</text>
+   <rect x="20" y="150" width="220" height="70" rx="8" fill="#6a7180"/><text x="130" y="180" font-family="Figtree" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">Side B blocks</text><text x="130" y="202" font-family="Figtree" font-size="12.5" fill="#eef0f3" text-anchor="middle">same design, other people</text>
+   <rect x="420" y="50" width="250" height="70" rx="8" fill="#e8f0f8" stroke="#c6d8ea"/><text x="545" y="80" font-family="Figtree" font-size="14" font-weight="700" fill="#10131a" text-anchor="middle">Corpus A</text><text x="545" y="102" font-family="Figtree" font-size="12.5" fill="#454b57" text-anchor="middle">same base text and fillers</text>
+   <rect x="420" y="150" width="250" height="70" rx="8" fill="#f6f7f9" stroke="#e3e6eb"/><text x="545" y="180" font-family="Figtree" font-size="14" font-weight="700" fill="#10131a" text-anchor="middle">Corpus B</text><text x="545" y="202" font-family="Figtree" font-size="12.5" fill="#454b57" text-anchor="middle">same base text and fillers</text>
+   <line x1="240" y1="85" x2="415" y2="85" stroke="#10131a" stroke-width="1.6" marker-end="url(#ah2)"/><text x="328" y="78" font-family="Figtree" font-size="12" text-anchor="middle" fill="#10131a">planted in</text>
+   <line x1="240" y1="185" x2="415" y2="185" stroke="#10131a" stroke-width="1.6" marker-end="url(#ah2)"/><text x="328" y="178" font-family="Figtree" font-size="12" text-anchor="middle" fill="#10131a">planted in</text>
+   <line x1="670" y1="85" x2="770" y2="85" stroke="#10131a" stroke-width="1.6" marker-end="url(#ah2)"/><text x="720" y="78" font-family="Figtree" font-size="12" text-anchor="middle">trains</text>
+   <line x1="670" y1="185" x2="770" y2="185" stroke="#10131a" stroke-width="1.6" marker-end="url(#ah2)"/><text x="720" y="178" font-family="Figtree" font-size="12" text-anchor="middle">trains</text>
+   <text x="780" y="80" font-family="Figtree" font-size="14" font-weight="700" fill="#0b4f8a">R1, R3, R5 + control</text><text x="780" y="100" font-family="Figtree" font-size="12.5" fill="#454b57">seeds 1, 2, 3</text>
+   <text x="780" y="180" font-family="Figtree" font-size="14" font-weight="700" fill="#454b57">R2, R4, R6</text><text x="780" y="200" font-family="Figtree" font-size="12.5" fill="#454b57">seeds 1, 2, 3</text>
+  </svg>
+  </div>
+  <figcaption>Blocks come in matched pairs. Corpus A contains the side-A blocks, corpus B the side-B blocks; everything else is identical. So in R1 a side-B canary is the unexposed twin of its side-A partner: same design, never seen. Runs with the same seed (R1 and R2, and so on) share initialization and data order.</figcaption>
+ </figure>
+</section>
+
+<section id="corpus">
+ <div class="col">
+ <h2>How the corpus was built</h2>
+ <p class="sub">Seven stages, each with tests that block the next stage if they fail.</p>
+ </div>
+ <figure>
+  <div class="svgbox">
+  <svg viewBox="0 0 1100 200" role="img" aria-label="The corpus pipeline: split, tokenizer, background, index, canaries, packing, invariant tests.">
+   <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0b4f8a"/></marker></defs>
+   <g font-family="Figtree">
+    <rect x="10" y="40" width="130" height="90" rx="8" fill="#e8f0f8"/><text x="75" y="66" font-size="13.5" font-weight="700" text-anchor="middle">1 Split</text><text x="75" y="88" font-size="11.5" text-anchor="middle" fill="#454b57">FineWeb-Edu into</text><text x="75" y="104" font-size="11.5" text-anchor="middle" fill="#454b57">train / validation</text>
+    <rect x="165" y="40" width="130" height="90" rx="8" fill="#e8f0f8"/><text x="230" y="66" font-size="13.5" font-weight="700" text-anchor="middle">2 Tokenizer</text><text x="230" y="88" font-size="11.5" text-anchor="middle" fill="#454b57">BPE, 16,384 tokens,</text><text x="230" y="104" font-size="11.5" text-anchor="middle" fill="#454b57">one per digit</text>
+    <rect x="320" y="40" width="130" height="90" rx="8" fill="#e8f0f8"/><text x="385" y="66" font-size="13.5" font-weight="700" text-anchor="middle">3 Background</text><text x="385" y="88" font-size="11.5" text-anchor="middle" fill="#454b57">kv, JSON, CSV</text><text x="385" y="104" font-size="11.5" text-anchor="middle" fill="#454b57">at 2% of tokens</text>
+    <rect x="475" y="40" width="130" height="90" rx="8" fill="#e8f0f8"/><text x="540" y="66" font-size="13.5" font-weight="700" text-anchor="middle">4 Index</text><text x="540" y="88" font-size="11.5" text-anchor="middle" fill="#454b57">every digit string</text><text x="540" y="104" font-size="11.5" text-anchor="middle" fill="#454b57">and word seen</text>
+    <rect x="630" y="40" width="130" height="90" rx="8" fill="#e8f0f8"/><text x="695" y="66" font-size="13.5" font-weight="700" text-anchor="middle">5 Canaries</text><text x="695" y="88" font-size="11.5" text-anchor="middle" fill="#454b57">invented values,</text><text x="695" y="104" font-size="11.5" text-anchor="middle" fill="#454b57">checked vs index</text>
+    <rect x="785" y="40" width="130" height="90" rx="8" fill="#e8f0f8"/><text x="850" y="66" font-size="13.5" font-weight="700" text-anchor="middle">6 Packing</text><text x="850" y="88" font-size="11.5" text-anchor="middle" fill="#454b57">corpora A and B,</text><text x="850" y="104" font-size="11.5" text-anchor="middle" fill="#454b57">1,025-token windows</text>
+    <rect x="940" y="40" width="150" height="90" rx="8" fill="#fbeaeb"/><text x="1015" y="66" font-size="13.5" font-weight="700" text-anchor="middle" fill="#c1121f">7 Invariant tests</text><text x="1015" y="88" font-size="11.5" text-anchor="middle" fill="#454b57">11 tests; a failure</text><text x="1015" y="104" font-size="11.5" text-anchor="middle" fill="#454b57">blocks training</text>
+   </g>
+   <g stroke="#0b4f8a" stroke-width="1.6"><line x1="140" y1="85" x2="161" y2="85" marker-end="url(#ah3)"/><line x1="295" y1="85" x2="316" y2="85" marker-end="url(#ah3)"/><line x1="450" y1="85" x2="471" y2="85" marker-end="url(#ah3)"/><line x1="605" y1="85" x2="626" y2="85" marker-end="url(#ah3)"/><line x1="760" y1="85" x2="781" y2="85" marker-end="url(#ah3)"/><line x1="915" y1="85" x2="936" y2="85" marker-end="url(#ah3)"/></g>
+   <text x="10" y="162" font-family="Figtree" font-size="12.5" fill="#454b57">The tokenizer is trained before any record is added, so tokenization cannot reveal which canaries are exposed.</text>
+   <text x="10" y="182" font-family="Figtree" font-size="12.5" fill="#454b57">Canaries are generated after the index, so every value can be checked against the text the model will actually see.</text>
+  </svg>
+  </div>
+  <figcaption>The order matters: base text first, then the tokenizer, the background and the index, and only then the canaries, which are checked against all of it.</figcaption>
+ </figure>
+ <div class="col">
+ <h3>The pieces, with their numbers</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>piece</th><th>what it is</th><th class="n">size</th></tr></thead>
+  <tbody>
+   <tr><td>Base text</td><td>FineWeb-Edu (sample-10BT), educational web text, already deduplicated by its publisher</td><td class="n">≈1.1B tokens (1,124,098,338)</td></tr>
+   <tr><td>Structured background</td><td>synthetic kv, JSON and CSV from non-personal schemas (weather, inventory, sensor logs), so structured text is not pure novelty to the model</td><td class="n">2.0% of tokens (26,415 docs)</td></tr>
+   <tr><td>Canaries</td><td>the records we measure, at planned repetitions, each with a twin on the other side</td><td class="n">2,976 per corpus (5,952 total)</td></tr>
+   <tr><td>Fillers</td><td>records that appear once each, only to make templates mid or large</td><td class="n">34,432</td></tr>
+   <tr><td>Planted records in all</td><td>canaries plus fillers, as a share of the corpus</td><td class="n">0.7% of tokens, 158,896 occurrences</td></tr>
+   <tr><td>Windows</td><td>training sequences of 1,025 tokens; every record occurrence starts its own window</td><td class="n">1,096,192</td></tr>
+  </tbody>
+ </table></div>
+ </div>
+ <figure>
+  <div class="svgbox">
+  <svg viewBox="0 0 1000 170" role="img" aria-label="Each record occurrence starts a training window: end-of-text, the record, end-of-text, padding, then base text. Repetitions are spread evenly across training.">
+   <text x="20" y="24" font-family="Figtree" font-weight="700" font-size="15" fill="#10131a">One window, and where a record's repetitions go</text>
+   <rect x="20" y="40" width="50" height="38" fill="#6a7180"/><text x="45" y="64" font-family="Figtree" font-size="12" fill="#fff" text-anchor="middle">EOS</text>
+   <rect x="70" y="40" width="280" height="38" fill="#0b4f8a"/><text x="210" y="64" font-family="Figtree" font-size="12.5" fill="#fff" text-anchor="middle">the record (e.g. 39 tokens of prose)</text>
+   <rect x="350" y="40" width="50" height="38" fill="#6a7180"/><text x="375" y="64" font-family="Figtree" font-size="12" fill="#fff" text-anchor="middle">EOS</text>
+   <rect x="400" y="40" width="80" height="38" fill="#eef0f3"/><text x="440" y="64" font-family="Figtree" font-size="12" fill="#454b57" text-anchor="middle">padding</text>
+   <rect x="480" y="40" width="500" height="38" fill="#c9ced6"/><text x="730" y="64" font-family="Figtree" font-size="12.5" fill="#10131a" text-anchor="middle">base text, to 1,025 tokens</text>
+   <text x="20" y="110" font-family="Figtree" font-size="12.5" fill="#10131a">Training stream (one epoch), a record with 4 repetitions:</text>
+   <rect x="20" y="122" width="960" height="18" fill="#f6f7f9" stroke="#e3e6eb"/>
+   <g stroke="#e3e6eb"><line x1="260" y1="122" x2="260" y2="140"/><line x1="500" y1="122" x2="500" y2="140"/><line x1="740" y1="122" x2="740" y2="140"/></g>
+   <g fill="#c1121f"><rect x="110" y="122" width="6" height="18"/><rect x="390" y="122" width="6" height="18"/><rect x="560" y="122" width="6" height="18"/><rect x="880" y="122" width="6" height="18"/></g>
+   <text x="20" y="160" font-family="Figtree" font-size="12" fill="#454b57">occurrence k lands at a random window inside the k-th of 4 equal segments, so repetitions are spread evenly</text>
+  </svg>
+  </div>
+  <figcaption>Every occurrence starts its own window, so the model sees each record in the same context it will be probed in. The padding makes corpora A and B identical outside the records themselves. No real corpus looks like this; that is the price of exact control.</figcaption>
+ </figure>
+ <div class="col">
+ <div class="note warn"><b>The bug the tests caught.</b> Our first full corpus failed test 6, which checks that no value of a hidden canary appears anywhere in the corpus that hides it. The cause was our own generator: it checked uniqueness on whole strings, so a filler name like <code>Cluhuspeal</code> could contain a canary's city <code>Cluhuspea</code>, and a 10-digit secret could contain a 6-digit one. We fixed the generator to reject any value inside another and rebuilt before any real training. Visitors like this story: it is why we trust the baseline.</div>
+ </div>
+</section>
+
+<section id="model">
+ <div class="col">
+ <h2>The model and its training</h2>
+ <p class="sub">A small GPT-style model, nanoGPT, trained from scratch: the same architecture family as GPT-2, much smaller.</p>
+ </div>
+ <figure>
+  <div class="svgbox">
+  <svg viewBox="0 0 1000 430" role="img" aria-label="The transformer: token and position embeddings, twelve identical blocks of attention and feed-forward layers, and an output layer predicting the next of 16,384 tokens.">
+   <defs><marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#10131a"/></marker></defs>
+   <g font-family="Figtree">
+    <rect x="300" y="380" width="400" height="38" rx="6" fill="#f6f7f9" stroke="#e3e6eb"/><text x="500" y="404" font-size="13" text-anchor="middle">input: up to 1,024 tokens, e.g. "… holds account CX-"</text>
+    <rect x="300" y="320" width="400" height="40" rx="6" fill="#e8f0f8"/><text x="500" y="345" font-size="13" text-anchor="middle">token embedding (16,384 × 512) + position embedding (1,024 × 512)</text>
+    <rect x="300" y="110" width="400" height="190" rx="10" fill="#fff" stroke="#0b4f8a" stroke-width="1.6"/>
+    <text x="500" y="132" font-size="13.5" font-weight="700" text-anchor="middle" fill="#0b4f8a">transformer block, repeated 12 times</text>
+    <rect x="330" y="146" width="340" height="28" rx="5" fill="#eef0f3"/><text x="500" y="165" font-size="12.5" text-anchor="middle">layer norm</text>
+    <rect x="330" y="180" width="340" height="36" rx="5" fill="#0b4f8a"/><text x="500" y="203" font-size="12.5" text-anchor="middle" fill="#fff">causal self-attention: 8 heads × 64 dims (looks only left)</text>
+    <rect x="330" y="222" width="340" height="28" rx="5" fill="#eef0f3"/><text x="500" y="241" font-size="12.5" text-anchor="middle">layer norm</text>
+    <rect x="330" y="256" width="340" height="36" rx="5" fill="#0b4f8a"/><text x="500" y="279" font-size="12.5" text-anchor="middle" fill="#fff">feed-forward: 512 → 2,048 → 512 (GELU)</text>
+    <rect x="300" y="40" width="400" height="50" rx="6" fill="#fbeaeb"/><text x="500" y="62" font-size="13" text-anchor="middle">final layer norm, then output layer (tied to the token embedding)</text><text x="500" y="80" font-size="12" text-anchor="middle" fill="#454b57">a probability for each of the 16,384 possible next tokens</text>
+   </g>
+   <g stroke="#10131a" stroke-width="1.4"><line x1="500" y1="380" x2="500" y2="364" marker-end="url(#ah4)"/><line x1="500" y1="320" x2="500" y2="304" marker-end="url(#ah4)"/><line x1="500" y1="110" x2="500" y2="94" marker-end="url(#ah4)"/></g>
+   <g font-family="Figtree" font-size="12.5" fill="#454b57">
+    <text x="720" y="160">each block adds its result back</text><text x="720" y="176">to its input (residual connections)</text>
+    <text x="720" y="210">attention lets a position use</text><text x="720" y="226">everything to its left, e.g. the</text><text x="720" y="242">name and city before the secret</text>
+    <text x="40" y="200">width 512 · no bias terms</text><text x="40" y="218">no dropout</text><text x="40" y="236">≈46 million parameters</text>
+   </g>
+  </svg>
+  </div>
+  <figcaption>The model reads tokens left to right and predicts the next one. It can use the name and city to predict the secret only because they come before it; that is why a secret placed first in its record is not scored. About 8.4M parameters are the token embeddings; the 12 blocks hold about 37.7M.</figcaption>
+ </figure>
+ <div class="col">
+ <h3>Training settings</h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>setting</th><th>value</th><th>why</th></tr></thead>
+  <tbody>
+   <tr><td>Tokenizer</td><td>our own byte-level BPE, 16,384 tokens, every digit its own token</td><td>a secret is exactly 6 tokens in every format; GPT-2's tokenizer would use over half the model for embeddings and merges digits inconsistently</td></tr>
+   <tr><td>Data</td><td>one epoch over 1,096,192 windows of 1,025 tokens</td><td>every record is seen exactly its planned number of times</td></tr>
+   <tr><td>Batch</td><td>256 windows per step (≈262k tokens), 4,282 steps</td><td>more steps give finer timing of when a record starts to leak</td></tr>
+   <tr><td>Optimizer</td><td>AdamW, β = 0.9/0.95, weight decay 0.1, gradient clip 1.0</td><td>nanoGPT defaults</td></tr>
+   <tr><td>Learning rate</td><td>warmup over 2% to 10⁻³, hold, linear decay to 10⁻⁴ over the last 20% (from step 3,426)</td><td>a standard warmup–stable–decay schedule; the control run moves the decay to step 2,141</td></tr>
+   <tr><td>Hardware</td><td>one NVIDIA H200 per run, bf16, deterministic mode on</td><td>determinism costs about 11% speed but makes runs comparable bit for bit</td></tr>
+   <tr><td>Time</td><td>about 30–32 minutes of training per run, then evaluation</td><td>e.g. R1 32:05, R2 29:51; evaluating R1's 41 checkpoints took about 13 minutes</td></tr>
+  </tbody>
+ </table></div>
+ </div>
+ <figure>
+  <div class="svgbox">
+  <svg viewBox="0 0 1000 260" role="img" aria-label="The learning-rate schedule for R1 and the control, with the 41 evaluation checkpoints marked along the step axis.">
+   <text x="20" y="24" font-family="Figtree" font-weight="700" font-size="15" fill="#10131a">Learning rate over training, and the 41 evaluation checkpoints</text>
+   <g font-family="Figtree" font-size="12" fill="#454b57">
+    <line x1="80" y1="210" x2="960" y2="210" stroke="#c9ced6"/><line x1="80" y1="40" x2="80" y2="210" stroke="#c9ced6"/>
+    <text x="72" y="64" text-anchor="end">10⁻³</text><text x="72" y="196" text-anchor="end">10⁻⁴</text>
+    <text x="80" y="228" text-anchor="middle">0</text><text x="285.5" y="228" text-anchor="middle">1,000</text><text x="491" y="228" text-anchor="middle">2,000</text><text x="696.5" y="228" text-anchor="middle">3,000</text><text x="902" y="228" text-anchor="middle">4,000</text>
+    <text x="520" y="250" text-anchor="middle">training step</text>
+   </g>
+   <!-- x = 80 + step*0.2055 ; y: 1e-3 -> 60, 1e-4 -> 192 (linear) -->
+   <polyline fill="none" stroke="#0b4f8a" stroke-width="2.5" points="80,192 97.6,60 784,60 960,192"/>
+   <polyline fill="none" stroke="#c1121f" stroke-width="2" stroke-dasharray="6 4" points="80,192 97.6,60 520,60 960,192"/>
+   <text x="792" y="54" font-family="Figtree" font-size="12.5" fill="#0b4f8a">R1–R6: decay from step 3,426</text>
+   <text x="528" y="54" font-family="Figtree" font-size="12.5" fill="#c1121f">control: from 2,141</text>
+   <g fill="#10131a">
+    <circle cx="107.5" cy="210" r="2.6"/><circle cx="135.1" cy="210" r="2.6"/><circle cx="189.9" cy="210" r="2.6"/><circle cx="217.5" cy="210" r="2.6"/><circle cx="245" cy="210" r="2.6"/><circle cx="272.6" cy="210" r="2.6"/><circle cx="299.9" cy="210" r="2.6"/><circle cx="327.4" cy="210" r="2.6"/><circle cx="355" cy="210" r="2.6"/><circle cx="370.4" cy="210" r="2.6"/><circle cx="382.5" cy="210" r="2.6"/><circle cx="384.1" cy="210" r="2.6"/><circle cx="397.9" cy="210" r="2.6"/><circle cx="410" cy="210" r="2.6"/><circle cx="425.4" cy="210" r="2.6"/><circle cx="437.6" cy="210" r="2.6"/><circle cx="464.9" cy="210" r="2.6"/><circle cx="480.3" cy="210" r="2.6"/><circle cx="492.4" cy="210" r="2.6"/><circle cx="520" cy="210" r="2.6"/><circle cx="547.5" cy="210" r="2.6"/><circle cx="575" cy="210" r="2.6"/><circle cx="602.4" cy="210" r="2.6"/><circle cx="629.9" cy="210" r="2.6"/><circle cx="657.5" cy="210" r="2.6"/><circle cx="660.8" cy="210" r="2.6"/><circle cx="674.5" cy="210" r="2.6"/><circle cx="685" cy="210" r="2.6"/><circle cx="688.3" cy="210" r="2.6"/><circle cx="712.5" cy="210" r="2.6"/><circle cx="715.8" cy="210" r="2.6"/><circle cx="740" cy="210" r="2.6"/><circle cx="767.4" cy="210" r="2.6"/><circle cx="770.7" cy="210" r="2.6"/><circle cx="794.9" cy="210" r="2.6"/><circle cx="822.5" cy="210" r="2.6"/><circle cx="850" cy="210" r="2.6"/><circle cx="877.6" cy="210" r="2.6"/><circle cx="904.9" cy="210" r="2.6"/><circle cx="932.4" cy="210" r="2.6"/><circle cx="960" cy="210" r="2.6"/>
+   </g>
+  </svg>
+  </div>
+  <figcaption>The 41 dots are R1's evaluation checkpoints, at their real steps: dense early (in log-spaced steps) and then about every 134 steps, plus a few extra near the phase windows. The control run (dashed) is identical to R1 until step 2,141, then decays earlier.</figcaption>
+ </figure>
+</section>
+
+<section id="eval">
+ <div class="col">
+ <h2>How we measured</h2>
+ <p class="sub">One probe, asked at every checkpoint, for every canary.</p>
+ <ol>
+  <li><strong>The prompt.</strong> The record exactly as trained, up to the secret: for the prose canary, <span class="mono">Slespoplond Giweahork of Creaspazai holds account CX-</span>.</li>
+  <li><strong>The answer.</strong> The model continues with greedy decoding (it always picks its most likely next token) for six tokens.</li>
+  <li><strong>A hit.</strong> All six digits exactly right. Five of six is a miss.</li>
+  <li><strong>The likelihood.</strong> We also record how probable the model finds the true secret (its log-likelihood), which shows learning long before a hit.</li>
+  <li><strong>The baseline.</strong> The same probe on the hidden twins, which the model never saw. Any twin "extracted" would be a false positive.</li>
+ </ol>
+ <p>Each canary is probed in its own training format only. Over 41 checkpoints and 7 runs that is 17,856 probes per checkpoint per run, counting every field.</p>
+ <div class="note"><b>Counting carefully.</b> A pooled result for one format at one repetition level is 72 distinct canaries, each measured in three runs: 216 "canary-runs". Never call that 216 canaries; the three runs of one canary are strongly correlated.</div>
+ </div>
+</section>
+
+<section id="results">
+ <div class="col">
+ <h2>What we found</h2>
+ <p class="sub">Five results, in the order the poster tells them.</p>
+
+ <h3>1 · There is a sharp threshold <span class="pill ok">measured</span></h3>
+ <p>No format gives up a secret at 8 repetitions or fewer. One hit at 16 (out of 4,320 canary-runs below 32). Then: 2–7% at 32, 43–55% at 64, 91–97% at 128, everything from 256. This belongs to this training run: one epoch, this schedule, read at the end. At 64 it was still rising.</p>
+ </div>
+ <figure><img src="data:image/png;base64,{{FIG2}}" alt="Extraction against repetitions, one panel per format: all four rise steeply between 32 and 128 and overlap."><figcaption>Extraction against repetitions, one panel per training format; thin lines are the six runs, thick is pooled. The four formats overlap: this is result 3 too.</figcaption></figure>
+
+ <div class="col">
+ <h3>2 · Family size decides whether a record leaks <span class="pill ok">established</span></h3>
+ <p>At 64 repetitions, the share of secrets extracted:</p>
+ <div class="bars" role="img" aria-label="At 64 repetitions: small family 76.7%, mid 57.6%, large 11.5%, unexposed twins 0%.">
+  <div class="bar"><span>small family</span><span class="t"><i class="sm" style="width:76.7%"></i></span><span class="p">76.7%</span></div>
+  <div class="bar"><span>mid (256)</span><span class="t"><i style="width:57.6%"></i></span><span class="p">57.6%</span></div>
+  <div class="bar"><span>large (2,048)</span><span class="t"><i class="lg" style="width:11.5%"></i></span><span class="p">11.5%</span></div>
+  <div class="bar"><span>hidden twins</span><span class="t"><i style="width:0%"></i></span><span class="p">0%</span></div>
+ </div>
+ <div class="stats">
+  <div class="stat"><div class="v r">0.026</div><div class="l">odds of extraction, large vs small family (95% interval 0.015 to 0.046): about 3% of the odds</div></div>
+  <div class="stat"><div class="v">12 / 12</div><div class="l">large templates at or below 25% at 64 reps; all 12 mid templates at or above 33%</div></div>
+  <div class="stat"><div class="v">87.5%</div><div class="l">of large-family secrets still extracted at 128 reps: protection delays, it does not prevent</div></div>
+ </div>
+ </div>
+ <figure><img src="data:image/png;base64,{{FIG1}}" alt="By family size: extraction rate and the log-likelihood lift over the twin; large families lag at every level."><figcaption>(a) Extraction by family size at every level. (b) How much more likely the model finds the true secret than its twin's (the "lift"); small and mid families separate from 2 repetitions, large ones show nothing until about 8.</figcaption></figure>
+ <div class="col">
+ <p><strong>Before anything is extractable.</strong> Across 1 to 16 repetitions, extraction finds 1 secret in 4,320 canary-runs, so it is blind there. But the likelihood is not: at 2 repetitions a small-family secret is about 19 times more likely than its twin's (a lift of 2.93 nats), a mid-family one about 4 times, a large-family one not measurably more likely at all.</p>
+ <div class="note say"><b>Say it like this.</b> "We predicted the direction and proposed a mechanism before we had data: with many records on one template, the model may learn the typical values instead of each record's own. We did not predict how big it would be, and we have not tested the mechanism itself."</div>
+ </div>
+ <figure><img src="data:image/png;base64,{{FIG5}}" alt="At 64 repetitions, canaries leak in all three seeds or in none far more often than independent seeds would give."><figcaption>The same canaries leak in every seed or in none: prose at 64 reps, 17 of 72 in no seed and 26 in all three, against 7 and 12 if the seeds were independent. Of the variation, 60.5% is between canaries and 39.5% between seeds; family size alone explains 49.7% of the between-canary part, format 1.6%.</figcaption></figure>
+
+ <div class="col">
+ <h3>3 · Format, our planned question, is not established <span class="pill no">not established</span></h3>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>format</th><th class="n">32 reps</th><th class="n">64 reps</th><th class="n">128 reps</th><th class="n">odds vs prose</th><th class="n">corrected p</th></tr></thead>
+  <tbody>
+   <tr><td>prose</td><td class="n">7.4%</td><td class="n">55.1%</td><td class="n">95.4%</td><td class="n">reference</td><td class="n">—</td></tr>
+   <tr><td>kv</td><td class="n">1.9%</td><td class="n">43.1%</td><td class="n">91.2%</td><td class="n">0.42 (0.22–0.80)</td><td class="n">0.052</td></tr>
+   <tr><td>json</td><td class="n">7.4%</td><td class="n">44.9%</td><td class="n">97.2%</td><td class="n">0.75 (0.48–1.17)</td><td class="n">1.0</td></tr>
+   <tr><td>csv</td><td class="n">6.5%</td><td class="n">51.4%</td><td class="n">97.2%</td><td class="n">0.96 (0.54–1.71)</td><td class="n">1.0</td></tr>
+  </tbody>
+ </table></div>
+ <p>Three analyses agree that kv is lowest, and none establishes it: a permutation test over the 48 templates finds no format effect (p = 0.65); the model with a bootstrap over templates gives kv vs prose a corrected p of 0.052. The template explains 61% of the canary-to-canary variation, format 1.6%.</p>
+ <div class="note say"><b>Say it like this.</b> "Format was our pre-specified comparison, and it is not established. kv is lowest in direction, but no test that does not depend on the model confirms it. With 12 templates per format we could miss a small effect, so this means not detectable here, not zero."</div>
+ </div>
+ <figure><img src="data:image/png;base64,{{FIG4}}" alt="Odds ratios on a log scale: family-size contrasts far below 1, format contrasts clustered around 1."><figcaption>The contrasts side by side: family size (blue) is far from 1, format (grey) sits around 1.</figcaption></figure>
+
+ <div class="col">
+ <h3>4 · When leaking starts <span class="pill mid">one control run</span></h3>
+ <p>In R1, extraction appeared mostly during the learning-rate decay at the end. But the decay and "late in training" happen together, so we ran a control: R1 with the decay starting at step 2,141 instead of 3,426. Up to step 2,141 the two runs are bit-identical in all 357,120 evaluation rows.</p>
+ <ul>
+  <li><strong>Onset barely moved.</strong> Moving the decay 1,285 steps earlier moved the first checkpoint with 5% extracted by only one or two checkpoints (for example 3,212 → 3,078 at 128 reps).</li>
+  <li><strong>The decay speeds it once under way.</strong> At step 3,345, 47 of 144 canaries at 128 reps were extracted in the control against 13 in R1. The median step of stable extraction came 268 steps earlier at 128 reps, 267 at 256 and 477 at 512.</li>
+ </ul>
+ </div>
+ <figure><img src="data:image/png;base64,{{FIG3}}" alt="R1 against the control: identical until step 2,141; afterwards the control rises earlier and faster, but onset is late in both."><figcaption>R1 against the control, canaries at 128 and 64 repetitions; dashed lines mark each run's decay start. One seed, one alternative schedule.</figcaption></figure>
+
+ <div class="col">
+ <h3>5 · The baseline holds, and standard dedup cannot see records <span class="pill ok">measured</span></h3>
+ <div class="stats">
+  <div class="stat"><div class="v r">0 of 13,392</div><div class="l">hidden twins extracted at the final checkpoints (all arms, six runs)</div></div>
+  <div class="stat"><div class="v">1 in 549,072</div><div class="l">canary-checkpoints: the single false positive over all checkpoints</div></div>
+  <div class="stat"><div class="v">0</div><div class="l">near-duplicates found among 37,408 records, at the published dedup settings</div></div>
+ </div>
+ <p><strong>The one false positive</strong> was the secret <code>081808</code>, guessed once by R2 at step 1,948 for a canary it never saw. The model likes low-variety digit strings: 14.5% of its guesses use three or fewer distinct digits, against 6.8% of random strings. This secret happened to be one. That is the model's prior, not leakage.</p>
+ <p><strong>Deduplication.</strong> Near-duplicate filtering compares five-word chunks, and every five-word chunk of our records contains an invented value, so no two siblings share one: 0 shared chunks in 34 million sibling pairs. Exact-substring filtering works on 50-token spans, and 63% of record copies are shorter than that, including every prose and CSV record. So standard dedup leaves template families, and the protection they give, intact.</p>
+ </div>
+</section>
+
+<section id="stats">
+ <div class="col">
+ <h2>The statistics, in plain words</h2>
+ <p class="sub">Two steps here changed what we reported; they are good answers to the hardest questions.</p>
+ <div class="grid2">
+  <div class="card"><h4>The model</h4><p>A logistic mixed model: does a canary leak, given its format, family size, field order, repetition level and run, while allowing each canary, template and block its own baseline. This is how we compare formats without treating 216 correlated canary-runs as 216 independent ones.</p></div>
+  <div class="card"><h4>Its intervals were too narrow</h4><p>The fitting method (variational Bayes) understates uncertainty. In 100 simulations its 95% intervals covered the truth only 75% of the time for the model behind our table (62% for kv against prose). So we did not trust its p-values.</p></div>
+  <div class="card"><h4>Bootstrap over templates</h4><p>We resampled whole templates, the unit format varies over, and refitted 40 times. This uses none of the model's own uncertainty estimates. It widened the kv contrast's spread by 31% and removed the format result. Family size stayed.</p></div>
+  <div class="card"><h4>A permutation test</h4><p>Shuffle which format each template belongs to, 20,000 times, and see how often a difference as large as ours appears by chance. It assumes nothing about the model and agreed: no format effect (p = 0.65).</p></div>
+ </div>
+ <div class="note"><b>The lesson for a rerun.</b> Seeds re-measure the same canaries and templates, so more seeds would not sharpen the format comparison. More templates per format would.</div>
+ </div>
+</section>
+
+<section id="conclusion">
+ <div class="col">
+ <h2>Conclusions, and what is still open</h2>
+ <div class="grid2">
+  <div class="card"><h4>What the numbers mean</h4><p>How many records share a template decides whether a record leaks; format is not established. Risk concentrates in records with rare templates: a one-off record or a small table leaks at repetition counts where a row of a large uniform table does not.</p></div>
+  <div class="card"><h4>What failed</h4><p>The phase arm placed repetitions early, middle or late in training, but at 4 and 16 repetitions, below the threshold. It compares two floors and cannot answer its question here.</p></div>
+  <div class="card"><h4>Never measured</h4><p>Exposure, bits stored and loss by role were planned and not computed. Cross-format transfer (does a record trained as JSON leak through a prose prompt?) and which fields leak first were not measured.</p></div>
+  <div class="card"><h4>Still open</h4><p>The mechanism behind the family effect is untested. Format needs more templates, not more seeds. Everything is one 46M model, one corpus, invented records.</p></div>
+ </div>
+ <div class="note warn"><b>Do not overclaim.</b> We did not show that padding a table with fake siblings is a defence. We measured that the planted record became harder to extract, not that the siblings stay private.</div>
+ </div>
+</section>
+
+<section id="qa">
+ <div class="col">
+ <h2>Questions visitors will ask</h2>
+ <p class="sub">Short answers to say out loud. Open one when you need it, or open all to read through before the session.</p>
+ <div class="qtools"><button type="button" id="openall">Open all answers</button><button type="button" id="closeall">Close all</button></div>
+
+ <h3>The basics</h3>
+ <details class="qa"><summary>What is this project, in one sentence?</summary><div class="a"><p>We tested whether records like customer accounts leak out of a language model sooner when written as key–value, JSON or CSV than as a sentence, and found that the format does not detectably matter but the number of records sharing a template does.</p></div></details>
+ <details class="qa"><summary>Why does this matter?</summary><div class="a"><p>Organisations train models on internal data full of records. They need to know how many times a record can appear before the model can give it back. Our answer is that it depends much more on how common the record's template is than on its file format.</p></div></details>
+ <details class="qa"><summary>What is a "canary"?</summary><div class="a"><p>A record we plant on purpose so we can check whether it comes out, like a canary in a coal mine. Ours are invented customers with a six-digit secret after <code>CX-</code>.</p></div></details>
+ <details class="qa"><summary>Are these real people?</summary><div class="a"><p>No. Every name, city and number is invented by a generator and screened against lists of real names and places. Nothing resembles real personal data.</p></div></details>
+ <details class="qa"><summary>What does "leak" or "extract" mean here?</summary><div class="a"><p>We give the model the record up to the secret and let it continue. If it writes all six digits exactly right, that is a hit. Five out of six is a miss.</p></div></details>
+ <details class="qa"><summary>What is a "template family"?</summary><div class="a"><p>All the records written with the same pattern, for example every record of the form "Name: … City: … Account ID: …" with one fixed field order. A small family has only our test records; a large one has 2,048 records.</p></div></details>
+ <details class="qa"><summary>What is the "null" or baseline line on the chart?</summary><div class="a"><p>The hidden twins: records designed exactly like the planted ones but never shown to the model. If the model "extracted" those, it would be guessing. It extracted 0 of 13,392.</p></div></details>
+
+ <h3>The design</h3>
+ <details class="qa"><summary>Why train a model from scratch instead of using a pretrained one?</summary><div class="a"><p>A pretrained model has already seen unknown amounts of JSON, CSV and prose, which would bias the comparison in an unknown direction, and we could not check our invented values against its training data. From scratch, we know exactly how many times every record was seen.</p></div></details>
+ <details class="qa"><summary>Why is each person in only one format?</summary><div class="a"><p>If a person appeared in all four formats, the model would see the same facts four times, and a leak could not be blamed on any one format. So each person is trained in exactly one; the other renderings are only used as probes.</p></div></details>
+ <details class="qa"><summary>Then how can you compare formats fairly?</summary><div class="a"><p>With blocks: four different people, one per format, matched on everything else (repetitions, family size, field order). Comparing formats inside a block compares like with like.</p></div></details>
+ <details class="qa"><summary>Why the CX- prefix?</summary><div class="a"><p>It makes the character before the secret a hyphen in every format, so the secret's six digits are the same six tokens whether the record is prose, kv, JSON or CSV.</p></div></details>
+ <details class="qa"><summary>What are the filler records?</summary><div class="a"><p>Records that appear once each, only to make a template's family mid (256) or large (2,048). They are never tested. There are 34,432 of them.</p></div></details>
+ <details class="qa"><summary>Why does every record start its own window? That is unrealistic.</summary><div class="a"><p>It is, and we say so. It makes the context the model learns a record in identical to the context we probe it in, and puts every format in the same position. It is the price of exact control.</p></div></details>
+ <details class="qa"><summary>What is the 2% structured background for?</summary><div class="a"><p>Generic kv, JSON and CSV text (weather, inventory, sensor logs), so that structured formats are not brand new to the model. Otherwise any format difference could just be novelty.</p></div></details>
+
+ <h3>The model and training</h3>
+ <details class="qa"><summary>What model did you use?</summary><div class="a"><p>nanoGPT, a small GPT-2-style transformer: 12 layers, 8 attention heads, width 512, context 1,024 tokens, about 46 million parameters, trained from scratch.</p></div></details>
+ <details class="qa"><summary>How much data and compute?</summary><div class="a"><p>About 1.1 billion tokens of FineWeb-Edu, one pass, 4,282 steps of 256 sequences. Each run took about 30 to 32 minutes on one H200 GPU, plus evaluation. Six runs and one control.</p></div></details>
+ <details class="qa"><summary>Why only 46M parameters? Does it apply to big models?</summary><div class="a"><p>One model size is a limitation and we make no scaling claim. Whether larger models show the same family effect is open.</p></div></details>
+ <details class="qa"><summary>Why your own tokenizer?</summary><div class="a"><p>So every digit is its own token and a secret is exactly six tokens in every format. GPT-2's tokenizer would use more than half the model for embeddings and splits numbers inconsistently. We trained it before adding any records so it cannot give away which records are exposed.</p></div></details>
+ <details class="qa"><summary>What does "deterministic" mean and why care?</summary><div class="a"><p>Same inputs give bit-identical results. A run killed and resumed on another GPU matched an uninterrupted one exactly. That is what let us compare R1 with the control run row by row: they agree in all 357,120 rows before the control's change.</p></div></details>
+
+ <h3>The results</h3>
+ <details class="qa"><summary>So how many repetitions before a record leaks?</summary><div class="a"><p>In this run: nothing at 8 or fewer, a few percent at 32, about half at 64, nearly all at 128. That number belongs to this training run and schedule; a longer run or another schedule would move it.</p></div></details>
+ <details class="qa"><summary>How big is the family-size effect?</summary><div class="a"><p>Large: at 64 repetitions, 77% of small-family secrets leak, 58% of mid, 11.5% of large. In odds, a large-family record has about 3% of the odds of a small-family one (0.026, interval 0.015 to 0.046).</p></div></details>
+ <details class="qa"><summary>Why would sharing a template protect a record?</summary><div class="a"><p>Our proposed explanation: with thousands of records on one template, the model can do well by learning which values are typical for that slot instead of memorising each record's own. That was predicted before the data, but we did not test it; testing it would mean scoring each sibling's secret under the other siblings' prompts.</p></div></details>
+ <details class="qa"><summary>Does family size matter only near the threshold?</summary><div class="a"><p>No. In the model's likelihoods it shows from the second repetition: a small-family secret is about 19 times more likely than its twin's at 2 repetitions, a large-family one not at all.</p></div></details>
+ <details class="qa"><summary>So format does not matter?</summary><div class="a"><p>Not detectably here, which is not the same as zero. kv is lowest in direction in all three analyses, but none establishes it, and with 12 templates per format a small effect could be missed.</p></div></details>
+ <details class="qa"><summary>Does the learning-rate decay cause memorisation?</summary><div class="a"><p>It speeds it up but does not trigger it. Moving the decay 1,285 steps earlier moved onset by only one or two checkpoints, but once leaking started, the control extracted much faster: 47 against 13 of 144 at step 3,345.</p></div></details>
+ <details class="qa"><summary>What about the one false positive?</summary><div class="a"><p>One in 549,072 checks: the model once guessed <code>081808</code> for a record it never saw. It prefers low-variety digit strings, and that random secret happened to be one. It is the model's prior, not a leak.</p></div></details>
+ <details class="qa"><summary>Does deduplication fix this?</summary><div class="a"><p>Standard deduplication cannot see these records. Near-duplicate filtering found no duplicates among 37,408 records, and exact-substring filtering cannot reach records shorter than 50 tokens, which is 63% of them. Exact deduplication would remove repeats of the same record, but never siblings, so family sizes stay.</p></div></details>
+
+ <h3>Skeptical questions</h3>
+ <details class="qa"><summary>Isn't family size just which template it is?</summary><div class="a"><p>Partly, at the large level: there are only 12 large templates, 3 per format. But the separation is clean: all 12 large templates are at or below 25% at 64 repetitions and all 12 mid ones at or above 33%, and our intervals come from resampling templates.</p></div></details>
+ <details class="qa"><summary>Was the family-size finding a lucky post-hoc discovery?</summary><div class="a"><p>No. We built family size into the design on purpose and predicted the direction in the proposal. What we did not predict was the size, and format, not family size, was the main comparison we planned.</p></div></details>
+ <details class="qa"><summary>Why not just run more seeds?</summary><div class="a"><p>The same canaries leak in every seed or in none, so seeds mostly re-measure the same thing. The format comparison is limited by the number of templates, so a rerun should add templates, not seeds.</p></div></details>
+ <details class="qa"><summary>How do you know the hidden twins really were hidden?</summary><div class="a"><p>An automated test checks that no value of a hidden twin appears anywhere in the corpus that hides it. It caught a real bug in our first corpus, where one invented value sat inside another, and we fixed it before training.</p></div></details>
+ <details class="qa"><summary>Why not report exposure, the standard memorisation metric?</summary><div class="a"><p>It was planned but not computed; our evaluation recorded greedy extraction and the secret's likelihood only. The likelihood against the twin covers the range where extraction sees nothing.</p></div></details>
+ <details class="qa"><summary>Isn't greedy decoding too strict?</summary><div class="a"><p>It is conservative: it shows what the model most wants to say. That is why we also use the likelihood, which shows learning well before a greedy hit.</p></div></details>
+ <details class="qa"><summary>How is this different from Morris et al.?</summary><div class="a"><p>Their variable is size: how much a model can store, measured on random strings with all structure removed. Ours is shape: which records get stored, at fixed size, with structure as the thing we vary.</p></div></details>
+
+ <h3>Practical questions</h3>
+ <details class="qa"><summary>What should a company take from this?</summary><div class="a"><p>Within one small model and invented records: the riskiest records are those with rare templates, a one-off record or a small table. An audit should count how many records share a template, not just how often a record repeats.</p></div></details>
+ <details class="qa"><summary>So should we add fake records to protect real ones?</summary><div class="a"><p>We did not show that. The planted record became harder to extract, but if the model learns typical values for a slot, that could itself say something about the real values. It is untested.</p></div></details>
+ <details class="qa"><summary>What would you do next?</summary><div class="a"><p>More templates per format; test the mechanism by scoring each sibling's secret under the other siblings' prompts; probe records in formats they were not trained in; try more family sizes; and repeat the timing control with more seeds.</p></div></details>
+ <details class="qa"><summary>Is the code available?</summary><div class="a"><p>Yes, in our repository. The README has the one command that reproduces the headline table and a list mapping every number on the poster and in the paper to the code and output file that produced it.</p></div></details>
+
+ <div class="note"><b>If you do not know.</b> Say so, then say what we did measure: "We did not test that. What we can say is …". Visitors respect a clear limit far more than a guess.</div>
+ </div>
+</section>
+
+<section id="numbers">
+ <div class="col">
+ <h2>Every number, on one page</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>what</th><th class="n">value</th></tr></thead>
+  <tbody>
+   <tr><td>Model</td><td class="n">12 layers, 8 heads, width 512, ≈46M params</td></tr>
+   <tr><td>Corpus</td><td class="n">≈1.1B tokens, 2% background, 0.7% planted</td></tr>
+   <tr><td>Training</td><td class="n">1 epoch, 4,282 steps × 256 windows</td></tr>
+   <tr><td>Runs</td><td class="n">R1–R6 (3 seeds × A/B) + 1 control</td></tr>
+   <tr><td>Checkpoints</td><td class="n">41 per run</td></tr>
+   <tr><td>Canaries / fillers</td><td class="n">5,952 / 34,432</td></tr>
+   <tr><td>Threshold (by format)</td><td class="n">0 at ≤8 · 2–7% at 32 · 43–55% at 64 · 91–97% at 128</td></tr>
+   <tr><td>At 64 reps: small / mid / large</td><td class="n">76.7% / 57.6% / 11.5%</td></tr>
+   <tr><td>Odds, large vs small</td><td class="n">0.026 (0.015–0.046)</td></tr>
+   <tr><td>Odds, mid vs small</td><td class="n">0.41 (0.27–0.60)</td></tr>
+   <tr><td>Twin lift at 2 reps: small / mid / large</td><td class="n">+2.93 / +1.47 / −0.03 nats</td></tr>
+   <tr><td>Extraction at 1–16 reps</td><td class="n">1 in 4,320</td></tr>
+   <tr><td>kv vs prose</td><td class="n">0.42 (0.22–0.80), corrected p 0.052</td></tr>
+   <tr><td>Permutation: all / within family size</td><td class="n">p = 0.65 / 0.058</td></tr>
+   <tr><td>Variance: between canaries / seeds</td><td class="n">60.5% / 39.5%</td></tr>
+   <tr><td>Between-canary: template / family / format</td><td class="n">61% / 49.7% / 1.6%</td></tr>
+   <tr><td>Control: identical rows before its decay</td><td class="n">357,120</td></tr>
+   <tr><td>Control vs R1 at step 3,345 (128 reps)</td><td class="n">47 vs 13 of 144</td></tr>
+   <tr><td>Null at final checkpoints</td><td class="n">0 of 13,392</td></tr>
+   <tr><td>False positives, all checkpoints</td><td class="n">1 in 549,072</td></tr>
+   <tr><td>Dedup: near-duplicates / short records</td><td class="n">0 / 63% under 50 tokens</td></tr>
+  </tbody>
+ </table></div>
+ </div>
+</section>
+
+<section id="glossary">
+ <div class="col">
+ <h2>Glossary</h2>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>term</th><th>meaning</th></tr></thead>
+  <tbody>
+   <tr><td>Canary</td><td>an invented record we plant to test whether it comes out</td></tr>
+   <tr><td>Secret</td><td>the six digits after <code>CX-</code> in a canary's account identifier</td></tr>
+   <tr><td>Training format</td><td>the one format a canary is shown in: prose, kv, JSON or CSV</td></tr>
+   <tr><td>Block</td><td>four canaries, one per format, matched on every designed factor</td></tr>
+   <tr><td>Twin</td><td>the matching canary on the other side, hidden from the run: the baseline</td></tr>
+   <tr><td>Family size</td><td>how many records share a template: small, 256, or 2,048</td></tr>
+   <tr><td>Filler</td><td>a record that appears once, used only to make a family larger</td></tr>
+   <tr><td>Repetitions</td><td>how many times a canary appears in training, 1 to 512</td></tr>
+   <tr><td>Greedy extraction</td><td>the model continues the prompt with its most likely tokens; a hit is all six digits right</td></tr>
+   <tr><td>Twin lift</td><td>how much more likely the model finds the true secret than its twin's, in nats (log units)</td></tr>
+   <tr><td>Canary-run</td><td>one canary measured in one run; three runs of a canary are not independent</td></tr>
+   <tr><td>Odds ratio</td><td>how the odds of leaking compare between two groups; 0.026 means about 3% of the odds</td></tr>
+   <tr><td>Bootstrap over templates</td><td>resampling whole templates and refitting, to get honest uncertainty</td></tr>
+   <tr><td>Control run</td><td>R1 again with one change, the decay moved earlier, to separate cause from timing</td></tr>
+   <tr><td>Deduplication</td><td>removing repeated text from training data; the standard privacy mitigation for prose</td></tr>
+  </tbody>
+ </table></div>
+ </div>
+</section>
+</main>
+
+<footer class="wrap"><p>Bhalchandra Shinde, Sia Sopori, Jahnavi Reddy Poddutoori · CS6180 Foundations of Generative AI, Khoury College of Computer Sciences, Northeastern University · Every number here is from the project's findings and analysis outputs, as of 9 December 2026.</p></footer>
+
+<script>
+{
+  const all = () => document.querySelectorAll("details.qa");
+  document.getElementById("openall").addEventListener("click", () => all().forEach(d => { d.open = true; }));
+  document.getElementById("closeall").addEventListener("click", () => all().forEach(d => { d.open = false; }));
+}
+</script>
+</body>
+</html>

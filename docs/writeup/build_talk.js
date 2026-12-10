@@ -32,7 +32,7 @@ const pres = new pptxgen();
 pres.layout = "LAYOUT_WIDE"; // 13.333 x 7.5, as the progress review
 pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
 pres.title = "Do records leak faster than prose?";
-pres.author = "Jahnavi, Bhalchandra & Sia";
+pres.author = "Bhalchandra, Sia & Jahnavi";
 const C = pres.SchemeColor;
 const W = 13.333, M = 0.75, CW = W - 2 * M;
 const HEAD = THEME.headFontFace, BODY = THEME.bodyFontFace;
@@ -107,7 +107,7 @@ s.addText([
   { text: "Format-dependent memorization in small language models trained from scratch", options: { italic: true, breakLine: true } },
   { text: "The answer, continuing from our progress review of 17 November" },
 ], { placeholder: "body" });
-s.addText("Jahnavi, Bhalchandra & Sia", { placeholder: "authors" });
+s.addText("Bhalchandra, Sia & Jahnavi", { placeholder: "authors" });
 s.addImage({ path: GRID, x: 10.19, y: 1.19, w: 2.39, h: 4.78, altText: "A grid of memory cells, the lower rows filled", objectName: "memory grid" });
 s.addNotes(`[0:30] At the progress review we asked whether records leak faster than prose. The pipeline had run on a small slice, and no model had been trained on a GPU yet.
 
@@ -390,7 +390,7 @@ head(s, "What we observed in evaluation", "Beyond the three claims: the null, th
 statCard(s, 0.76, 1.82, 5.79, 1.62, "0 of 13,392", "Unexposed canary-runs extracted at the final checkpoints, six runs, all arms. The null holds.", "eval null");
 statCard(s, 6.78, 1.82, 5.79, 1.62, "1 false positive", "In about 549,000 canary-checkpoints: 081808, once. The model favours low-variety digits: 14.5% of its guesses use three or fewer, against 6.8% of uniform strings.", "eval fp");
 statCard(s, 0.76, 3.62, 5.79, 1.62, "Same records, every seed", "Prose at 64 repetitions: 17 of 72 canaries leak in no seed and 26 in all three, against 7 and 12 if seeds were independent.", "eval seeds");
-statCard(s, 6.78, 3.62, 5.79, 1.62, "83% coverage", "The model’s own 95% intervals covered the truth 83% of the time in simulation. Resampling templates instead removed the format result.", "eval stats");
+statCard(s, 6.78, 3.62, 5.79, 1.62, "75% coverage", "The model’s own 95% intervals covered the truth 75% of the time in 100 simulations (kv vs prose 62%). Resampling templates instead removed the format result.", "eval stats");
 callout(s, 0.75, 5.45, 11.83, 0.85, "The phase arm could not answer its question: ", "its levels, 4 and 16 repetitions, sit below the threshold, so early against middle is 0 of 24 in every cell.", "eval phase");
 s.addNotes(`[0:50] Four observations beyond the claims, briefly.
 
@@ -398,7 +398,7 @@ The null holds: no unexposed canary is extracted at any final checkpoint. The on
 
 Whether a record leaks is a property of the record: the same canaries leak in every seed or in none, mostly because of family size.
 
-The mixed model's own intervals were too narrow, 83% coverage instead of 95%; resampling templates removed the format result.
+The mixed model's own intervals were too narrow, 75% coverage instead of 95%; resampling templates removed the format result.
 
 And the phase arm's levels sit below the threshold, so it could not answer its question.`);
 

@@ -99,6 +99,7 @@ Each number in the write-up traces to the module that computed it and the file i
 | Log-likelihood lift over the unexposed twin (Table 2, Fig. 1b, F7) | `recordleak.analysis.twin_lift` | `twin_lift/twin_lift.json`, `cells[].lift`, `cells[].ci95` |
 | Odds ratios and corrected p-values, family size and format (Table 3, Fig. 4, F1, F4) | `recordleak.analysis.format_model --template-bootstrap 40`, then `--add-p-values` on its output | `format_model_template_boot/format_model.json`, `template_bootstrap[].p_bonferroni` |
 | Model-based (parametric) bootstrap, for comparison (§4.3) | `recordleak.analysis.format_model --calibrate 40` | `format_model_calibrated/format_model.json` |
+| How far off the variational intervals are: coverage 75% (final model) and 36% (first model) of a nominal 95%, real against reported spread, template-SD shrinkage (§4.2, §4.3) | `recordleak.analysis.vb_coverage --model final` and `--model first`, 100 simulations each | `vb_coverage_final/vb_coverage.json`, `vb_coverage/vb_coverage.json` |
 | Extraction by format against repetitions (§3.1, Fig. 3, F3) | `recordleak.analysis.dose_response` | `pooled/dose_response.json`, `pooled` |
 | Seed concordance (Fig. 2, F2) | `recordleak.analysis.dose_response` | `pooled/dose_response.json`, `concordance` |
 | R1 against CTL-decay50: identity before the decay, onset, speed, stable extraction, end counts, matched seen count (§3.4, Fig. 5, F3, L-28) | `recordleak.analysis.control_run` | `control_run/control_run.json` |
@@ -124,6 +125,11 @@ done
     --out data/analysis/permutation_64 --levels 64
 .venv-analysis/bin/python -m recordleak.analysis.control_run --canaries data/core-v3 --runs data \
     --configs configs/runs --out data/analysis/control_run
+# How far off the variational intervals are (about 45 minutes each, 100 simulated data sets):
+.venv-analysis/bin/python -m recordleak.analysis.vb_coverage --model final --canaries data/core-v3 \
+    --extraction data/R{1,2,3,4,5,6}/extraction.parquet --out data/analysis/vb_coverage_final
+.venv-analysis/bin/python -m recordleak.analysis.vb_coverage --model first --canaries data/core-v3 \
+    --extraction data/R{1,2,3,4,5,6}/extraction.parquet --out data/analysis/vb_coverage
 # Table 3's corrected p-values, written into an existing template-bootstrap report (no refit):
 .venv-analysis/bin/python -m recordleak.analysis.format_model \
     --add-p-values data/analysis/format_model_template_boot/format_model.json

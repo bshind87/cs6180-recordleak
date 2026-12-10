@@ -167,7 +167,7 @@ def main() -> None:
     r2 = p.add_run(); r2.text = "Records leak by family, not by format"
     r2.font.size = Pt(54); r2.font.bold = True; r2.font.name = SANS; r2.font.color.rgb = TEAL
     names = by_text[[k for k in by_text if k.startswith("Student Names")][0]]
-    r = set_text_keep_style(names, "Jahnavi Reddy Poddutoori, Bhalchandra Shinde, Sia Sopori  ·  Adviser: Prof. Jiaji Huang  ·  "
+    r = set_text_keep_style(names, "Bhalchandra Shinde, Sia Sopori, Jahnavi Reddy Poddutoori  ·  Adviser: Prof. Jiaji Huang  ·  "
                                    "CS6180 Foundations of Generative AI, Khoury College of Computer Sciences, Northeastern University")
     r.font.size = Pt(26); r.font.bold = False; r.font.name = SANS; r.font.color.rgb = INK
     names.left, names.top, names.width, names.height = Inches(1.96), Inches(3.55), Inches(23.4), Inches(1.75)

@@ -13,17 +13,18 @@ const OUT = process.argv[3];
 const FONT = "Calibri";
 const INK = "1A1A1A", MUTED = "6B6B66", RULE = "C3C2B7", HEAD_FILL = "EEEDE8";
 
-// ---------- inline markup: **bold**, *italic*, [[tag]] ----------
+// ---------- inline markup: **bold**, *italic*, [[tag]], ==needs review (yellow highlight)== ----------
 function runs(text, base = {}) {
   const out = [];
-  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|\[\[[^\]]+\]\])/g;
+  const re = /(==[^=]+==|\*\*[^*]+\*\*|\*[^*]+\*|\[\[[^\]]+\]\])/g;
   let last = 0, m;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(new TextRun({ text: text.slice(last, m.index), ...base }));
     const t = m[0];
-    if (t.startsWith("**")) out.push(new TextRun({ text: t.slice(2, -2), bold: true, ...base }));
+    if (t.startsWith("==")) out.push(...runs(t.slice(2, -2), { ...base, highlight: "yellow" }));
+    else if (t.startsWith("**")) out.push(...runs(t.slice(2, -2), { ...base, bold: true }));
     else if (t.startsWith("[[")) out.push(new TextRun({ text: ` [${t.slice(2, -2)}]`, style: "EvidenceTag" }));
-    else out.push(new TextRun({ text: t.slice(1, -1), italics: true, ...base }));
+    else out.push(...runs(t.slice(1, -1), { ...base, italics: true }));
     last = m.index + t.length;
   }
   if (last < text.length) out.push(new TextRun({ text: text.slice(last), ...base }));
@@ -70,10 +71,10 @@ function table(widths, header, rows, caption) {
 const body = [];
 const add = (...xs) => xs.flat().forEach((x) => body.push(x));
 
-add(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("Records leak by family, not by format")] }),
-  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Sibling interference sets the repetition threshold for memorized records in small language models trained from scratch", size: 24, color: "3D3D3A" })] }),
-  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Jahnavi Reddy Poddutoori, Bhalchandra Shinde, Sia Sopori", size: 22 })] }),
-  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 320 }, children: [new TextRun({ text: "CS6180, Northeastern University · draft of 2026-11-27", size: 20, color: MUTED })] }));
+add(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("Do records leak faster than prose?")] }),
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Records leak by family, not by format: sibling interference sets the repetition threshold for memorized records in small language models trained from scratch", size: 24, color: "3D3D3A" })] }),
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Bhalchandra Shinde, Sia Sopori, Jahnavi Reddy Poddutoori", size: 22 })] }),
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 320 }, children: [new TextRun({ text: "CS6180, Northeastern University · ", size: 20, color: MUTED }), new TextRun({ text: "draft of 2026-12-09", size: 20, color: MUTED, highlight: "yellow" })] }));
 
 add(H1("Abstract"),
   P("We planted synthetic customer records at known repetition counts in the training data of small GPT-style models trained from scratch, to test whether records serialized as key–value text, JSON or CSV are memorized at fewer repetitions than the same facts written as prose. Extraction has a sharp repetition threshold in this one-epoch run, read at its end: across formats, 2 to 7% of secrets are extracted at 32 repetitions, 43 to 55% at 64 and 91 to 97% at 128. Format was our pre-specified primary comparison, and it is not established: in a paired model calibrated by a bootstrap over templates one contrast (csv against kv) passes a correction for multiple comparisons, but not robustly, and a permutation test over templates finds none. What does decide whether a record leaks is how many other records share its template. At the same repetition count, a record that shares its template with 2,047 other records has about 3% of the extraction odds of a record whose template is rare (odds ratio 0.03, 95% interval 0.02 to 0.05), and the separation is visible from the second repetition, long before anything can be extracted. The effect was predicted, with a proposed mechanism, before any data existed; its size was not, and the mechanism itself is untested here. In one control run on a second schedule, when extraction begins is set mostly by how far training has gone, and a learning-rate decay accelerates extraction once under way without triggering it. Standard deduplication cannot see these records: near-duplicate filtering finds no shared five-word shingle among 34 million sibling pairs, and exact-substring filtering at the published length cannot reach records shorter than 50 tokens, which includes every prose and csv record; family sizes, and the protection they give, are left intact. The evaluation is extraction-only: greedy extraction and the target's log-likelihood."));
@@ -173,9 +174,9 @@ add(H1("4. The statistics that changed conclusions"),
   H2("4.1 The effective sample"),
   P("Three seeds of one side reuse the same canaries, and the seeds are strongly concordant (Fig. 2). A pooled cell of 216 canary-runs is therefore 72 distinct canaries measured three times, and a model that treated the seeds as independent replicates would understate every interval. The paired model carries a random intercept per canary for this reason, alongside the template and block terms the design specifies. [[F2]]"),
   H2("4.2 The variational fit understated uncertainty"),
-  P("statsmodels fits a logistic model with crossed random effects only by variational Bayes; its Laplace fit did not converge at this size. On simulated data at the design's size with no format effect, the variational intervals covered the truth 83% of the time at a nominal 95% (empirical SD of the estimates 0.170, reported 0.119). On the real data, before family size entered the model, the variational SD of the kv contrast (0.14) was smaller than that of a model ignoring all clustering (0.17), which a model with a template SD of 1.53 cannot honestly give. The intervals were miscalibrated, and we measured it. A likely explanation, which we did not test, is that the mean-field approximation treats the format effects and the template effects as independent although every template belongs to one format. [[F4 · plan.md 2026-11-26]]"),
+  P("statsmodels fits a logistic model with crossed random effects only by variational Bayes; its Laplace fit did not converge at this size. We measured how far off its intervals are by simulation: 100 data sets with our exact design and no format effect, each refitted. For the model behind Table 3, the variational 95% intervals for the six format contrasts covered the truth 75% of the time (kv against prose, 62%), and the estimates' real spread was 1.66 times the spread the fit reported (kv against prose, 0.286 against 0.140). For the first model, before family size entered, with its template SD of 1.53, coverage fell to 36%. On the real data, before family size entered the model, the variational SD of the kv contrast (0.14) was smaller than that of a model ignoring all clustering (0.17), which a model with a template SD of 1.53 cannot honestly give. The intervals were miscalibrated, and we measured it. A likely explanation, which we did not test, is that the mean-field approximation treats the format effects and the template effects as independent although every template belongs to one format. [[F4 · vb_coverage]]"),
   H2("4.3 Calibration in two steps"),
-  P("We first calibrated with a parametric bootstrap: 40 data sets simulated from the fitted model and refitted. Its intervals were up to 2.6 times wider than the variational ones (1.05 to 2.6 across the nine contrasts, 2.0 to 2.6 for family size), and in them kv against prose passed a Bonferroni correction comfortably. But the simulation draws random effects at the model's own estimates, which variational Bayes shrinks (in one simulated data set, a single check rather than a calibration study, a planted SD of 1.5 came back as 1.18). So we ran a bootstrap that resamples templates, within each format and family size, and refits, which uses none of those estimates. It widened the kv contrast's spread by 31% and removed the result. The family-size intervals came out similar, slightly narrower. [[F4 · F1 · plan.md 2026-11-26]]"),
+  P("We first calibrated with a parametric bootstrap: 40 data sets simulated from the fitted model and refitted. Its intervals were up to 2.6 times wider than the variational ones (1.05 to 2.6 across the nine contrasts, 2.0 to 2.6 for family size), and in them kv against prose passed a Bonferroni correction comfortably. But the simulation draws random effects at the model's own estimates, which variational Bayes shrinks: in the same simulations a planted template SD of 0.383 came back at a median of 0.277 (0.143 to 0.636 over 100 data sets). So we ran a bootstrap that resamples templates, within each format and family size, and refits, which uses none of those estimates. It widened the kv contrast's spread by 31% and removed the result. The family-size intervals came out similar, slightly narrower. The template bootstrap's SD for kv against prose, 0.327, is close to the real spread the simulation measured, 0.286. [[F4 · F1 · vb_coverage]]"),
   H2("4.4 A design-free check"),
   P("Alongside the model we ran a permutation test at the template level, the unit format varies over. It is crude, but it assumes nothing about random-effect distributions, and it agreed with the template bootstrap rather than with the parametric one. [[F4]]"),
   H2("4.5 Software"),
@@ -224,15 +225,11 @@ add(H1("Appendix B. Validity of the pipeline"),
   P("**The containment failure the invariant tests caught.** Our first full corpus failed the test that no value of an unexposed canary occurs anywhere in the corpus that hides it. The cause was in our own generator: uniqueness was checked on whole strings only, so a filler surname could contain a canary's city (Cluhuspea inside Cluhuspeal), and a 10-digit secret could contain another canary's 6-digit secret. The generator now rejects any value inside another, in either direction, and the corpus was rebuilt under a new identifier before any core training. [[D-052]]"),
   P("**Code identity.** Every training job records a hash of the source it ran, and a paired run refuses to start if its pair would mix source trees. [[D-053]]"));
 
-add(H1("Contributions"),
-  P("**Jahnavi Reddy Poddutoori** [two or three specifics, in the same form as the lines below: what she designed, built, analysed or wrote; to be supplied by Jahnavi]."),
-  P("**Bhalchandra Shinde** designed the study and its analysis plan; built the canary generator, corpus pipeline, and training and evaluation code; ran the experiments on the Explorer cluster; and led the analysis and the writing."),
-  P("**Sia Sopori** independently reproduced the vertical slice; designed the deduplication method, whose prediction F8 confirmed; wrote the null, variance-share and permutation analyses; rewrote the README; and verified the references and the paper's numbers."),
-  P("*Authors are listed alphabetically by surname.*"),
-  P("*Use of AI tools (draft, to confirm or remove):* code, analysis and drafting were done with the assistance of an AI coding assistant (Claude Code); all design decisions, runs and results were reviewed by the authors, and every reported number was computed from the released evaluation tables."));
+add(H1("Use of AI tools"),
+  P("==*Draft, to confirm or remove:* code, analysis and drafting were done with the assistance of an AI coding assistant (Claude Code); all design decisions, runs and results were reviewed by the authors, and every reported number was computed from the released evaluation tables.=="));
 
 add(H1("References"),
-  P("*Every entry was checked against its arXiv record (December 2026), and the venues of entries 1 to 6 against the venue's own page; the venues of entries 7 and 9 are as their arXiv records state.*", { spacing: { after: 120 } }),
+  P("*Every entry was checked against its arXiv record (December 2026), and the venues of entries 1 to 6 against the venue's own page; ==the venues of entries 7 and 9 are as their arXiv records state==.*", { spacing: { after: 120 } }),
   N("Carlini et al. *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks.* USENIX Security 2019; arXiv 1802.08232."),
   N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* ICLR 2023; arXiv 2202.07646."),
   N("Morris et al. *How much can language models memorize?* ICML 2026; arXiv 2505.24832 (as *How much do language models memorize?*)."),
@@ -244,7 +241,7 @@ add(H1("References"),
   N("Nemecek et al. *Quantifying Memorization and Privacy Risks in Genomic Language Models.* ACM BCB 2026; arXiv 2603.08913."));
 
 const doc = new Document({
-  creator: "Bhalchandra Shinde", title: "Records leak by family, not by format",
+  creator: "Bhalchandra Shinde", title: "Do records leak faster than prose?",
   styles: {
     default: { document: { run: { font: FONT, size: 22, color: INK } } },
     paragraphStyles: [
@@ -266,4 +263,13 @@ const doc = new Document({
     children: body,
   }],
 });
-Packer.toBuffer(doc).then((b) => { fs.writeFileSync(OUT, b); console.log("wrote", OUT, b.length, "bytes"); });
+// docx 9.5.1 writes <w:highlightCs> beside <w:highlight>; the WordprocessingML schema has no such element, so strip it.
+Packer.toBuffer(doc).then(async (buf) => {
+  const JSZip = require("jszip");
+  const zip = await JSZip.loadAsync(buf, { createFolders: false });
+  const xml = await zip.file("word/document.xml").async("string");
+  zip.file("word/document.xml", xml.replace(/<w:highlightCs\b[^>]*\/>/g, ""));
+  for (const n of Object.keys(zip.files)) if (zip.files[n].dir) delete zip.files[n];
+  const out = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  fs.writeFileSync(OUT, out); console.log("wrote", OUT, out.length, "bytes");
+});

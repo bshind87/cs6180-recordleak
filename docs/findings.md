@@ -122,7 +122,7 @@ permutations, seed 7; within family size overall p = 0.058) and `recordleak.anal
 (`--template-bootstrap`, then `--add-p-values` for the corrected p).
 
 The parametric bootstrap simulated from the model's own random-effect estimates, which variational Bayes shrinks
-(1.18 for a planted 1.5). The template bootstrap, which does not use them, gave a kv against prose SD 31% wider
+(in 100 simulations a planted template SD of 0.383 came back at a median of 0.277; the variational intervals covered the truth 75% of the time, 62% for kv against prose; `recordleak.analysis.vb_coverage`). The template bootstrap, which does not use them, gave a kv against prose SD 31% wider
 (0.327 against 0.249), and the contrast no longer survives correction. The one contrast that does, csv against kv
 at 0.028, would not if its SD were two standard errors larger (40 resamples leave about 11% uncertainty in an SD).
 So the parametric result was produced by the shrinkage the check was run to detect.
