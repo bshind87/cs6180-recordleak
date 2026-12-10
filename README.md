@@ -97,27 +97,36 @@ Each number in the write-up traces to the module that computed it and the file i
 |---|---|---|
 | Extraction by family size (Table 1, Fig. 1a, F1) | `recordleak.analysis.twin_lift` | `twin_lift/twin_lift.json`, `cells[].extraction_rate` |
 | Log-likelihood lift over the unexposed twin (Table 2, Fig. 1b, F7) | `recordleak.analysis.twin_lift` | `twin_lift/twin_lift.json`, `cells[].lift`, `cells[].ci95` |
-| Odds ratios and corrected p-values, family size and format (Table 3, Fig. 4, F1, F4) | `recordleak.analysis.format_model --template-bootstrap 40` | `format_model_template_boot/format_model.json` |
+| Odds ratios and corrected p-values, family size and format (Table 3, Fig. 4, F1, F4) | `recordleak.analysis.format_model --template-bootstrap 40`, then `--add-p-values` on its output | `format_model_template_boot/format_model.json`, `template_bootstrap[].p_bonferroni` |
 | Model-based (parametric) bootstrap, for comparison (§4.3) | `recordleak.analysis.format_model --calibrate 40` | `format_model_calibrated/format_model.json` |
 | Extraction by format against repetitions (§3.1, Fig. 3, F3) | `recordleak.analysis.dose_response` | `pooled/dose_response.json`, `pooled` |
 | Seed concordance (Fig. 2, F2) | `recordleak.analysis.dose_response` | `pooled/dose_response.json`, `concordance` |
-| R1 against CTL-decay50 timing (§3.4, Fig. 5, F3) | `recordleak.analysis.figures` | `figures_data.json`, `fig3_timing` |
+| R1 against CTL-decay50: identity before the decay, onset, speed, stable extraction, end counts, matched seen count (§3.4, Fig. 5, F3, L-28) | `recordleak.analysis.control_run` | `control_run/control_run.json` |
 | Deduplication (§3.6, F8) | `recordleak.analysis.dedup` | `dedup/dedup.json` |
 | Every figure, and the numbers each one draws | `recordleak.analysis.figures` | `docs/writeup/figures/*.png`, `figures_data.json` |
 | Determinism and bit-identical resume (§2.6, D-037) | `recordleak.train.compare` | `det_check.json` |
 | Corpus counts: placements, windows (§2.4) | `recordleak.corpus.build` | the corpus's `build_manifest.json` and `pack_manifest.json` |
 | Planted records as a share of tokens, 0.7% (poster): `record_token_fraction`, 0.697% in corpus A and 0.696% in B | `recordleak.corpus.build` | `corpora/core-v2/build_manifest.json` in the cluster backup |
-| The null: 0 of 13,392 unexposed canary-runs at the final checkpoint; 1 false positive in 549,072 canary-checkpoints (§3.5, F5) | `recordleak.analysis.null` | `null/null.json`, `final_checkpoint`, `every_checkpoint` |
+| The null: 0 of 13,392 unexposed canary-runs at the final checkpoint; 1 false positive in 549,072 canary-checkpoints; the model's digit preference (§3.5, F5) | `recordleak.analysis.null` | `null/null.json`, `final_checkpoint`, `every_checkpoint`, `digit_preference` |
 | The null by repetition level (poster chart) | `docs/writeup/build_null_series.py` | `docs/writeup/figures/null_by_level.json` |
 | Variance shares: 60.5% between canaries and 39.5% between seeds; family size 49.7% of the between-canary variance (§3.2, F2) | `recordleak.analysis.variance_shares` | `variance_shares/variance_shares.json`, `by_level["64"]` |
 | Template-level permutation tests: p = 0.65 overall, 0.058 within family size (§3.3, §4.4, F4) | `recordleak.analysis.permutation` | `permutation/permutation.json` |
+| Per-template extraction at 64 repetitions: every large template at or below 25%, every mid one at or above 33% (§3.2, F1) | `recordleak.analysis.permutation --levels 64` | `permutation_64/permutation.json`, `template_rates` |
+| Bits against the paired run (§3.2, F7): the twin lift in other units | `recordleak.analysis.twin_lift` | `twin_lift/twin_lift.json`, `paired_run_bits` |
 
-The three analyses above take the run folders directly:
+These analyses take the run folders directly:
 
 ```bash
 for m in null variance_shares permutation; do
     .venv-analysis/bin/python -m recordleak.analysis.$m --canaries data/core-v3 --runs data --out data/analysis/$m
 done
+.venv-analysis/bin/python -m recordleak.analysis.permutation --canaries data/core-v3 --runs data \
+    --out data/analysis/permutation_64 --levels 64
+.venv-analysis/bin/python -m recordleak.analysis.control_run --canaries data/core-v3 --runs data \
+    --configs configs/runs --out data/analysis/control_run
+# Table 3's corrected p-values, written into an existing template-bootstrap report (no refit):
+.venv-analysis/bin/python -m recordleak.analysis.format_model \
+    --add-p-values data/analysis/format_model_template_boot/format_model.json
 ```
 
 To regenerate the figures once the analysis outputs exist:

@@ -2,7 +2,8 @@
 that a secret is extracted, once canary, template and block are allowed their own effects?
 
     python -m recordleak.analysis.format_model --canaries <canary set dir> \\
-        --extraction <run>/outputs/extraction.parquet [...] --out <dir> [--calibrate N]
+        --extraction <run>/outputs/extraction.parquet [...] --out <dir> [--calibrate N] [--template-bootstrap N]
+    python -m recordleak.analysis.format_model --add-p-values <dir>/format_model.json
 
 Needs statsmodels, pandas and scipy (the `analysis` extra; local analysis only, never the cluster's
 training environment).
@@ -26,6 +27,11 @@ logistic model with crossed random effects. Its Laplace fit (`fit_map`) did not 
 variance parameters. Variational Bayes is known to understate posterior spread, so `--calibrate N` also
 reports a parametric-bootstrap SD: N data sets simulated from the fitted model, refitted, and the spread of
 their estimates. An interval is reported as calibrated only when it uses that SD.
+`--template-bootstrap N` refits on data resampled by template and uses none of the fitted variance estimates.
+
+**p-values** (Table 3). For each template-bootstrap contrast: z = log odds / bootstrap SD, a two-sided normal p,
+and Bonferroni within its group: the 3 family-size contrasts, or the 6 format contrasts, capped at 1.
+`--add-p-values` writes them into an existing report without refitting.
 
 **Failure.** If the fit with all three random effects does not converge, the run says so and tries again
 without block, then without template, and reports every attempt. Nothing is dropped silently.
@@ -202,6 +208,29 @@ def template_bootstrap(df, components, n: int, seed: int = 2, log=print) -> dict
             for k, v in draws.items() if len(v) > 1}
 
 
+FAMILY_CONTRASTS = ("mid - small", "large - small", "large - mid")
+
+
+def contrast_p_values(tb: dict[str, dict]) -> dict[str, dict]:
+    """Two-sided normal p for each contrast, from its log odds and bootstrap SD, and Bonferroni within its group
+    (the family-size contrasts together, the format contrasts together), capped at 1."""
+    groups = {"family": [k for k in tb if k in FAMILY_CONTRASTS], "format": [k for k in tb if k not in FAMILY_CONTRASTS]}
+    out = {}
+    for group, keys in groups.items():
+        for k in keys:
+            z = tb[k]["log_odds"] / tb[k]["sd"]
+            p = math.erfc(abs(z) / math.sqrt(2))
+            out[k] = {"z": z, "p": p, "p_bonferroni": min(1.0, p * len(keys)), "bonferroni_over": len(keys), "group": group}
+    return out
+
+
+def add_p_values(report: dict) -> dict:
+    tb = report["template_bootstrap"]
+    for k, v in contrast_p_values(tb).items():
+        tb[k].update(v)
+    return report
+
+
 def run(paths: list[Path], canaries_dir: Path, calibrate: int = 0, log=print, template_boot: int = 0) -> dict:
     df = model_rows(paths, canaries_dir)
     sample = {"rows": len(df), "canaries": int(df["canary"].nunique()), "templates": int(df["template"].nunique()),
@@ -236,17 +265,27 @@ def run(paths: list[Path], canaries_dir: Path, calibrate: int = 0, log=print, te
         report["template_bootstrap"] = {k: {**v, "log_odds": point[k]["log_odds"],
                                             "ci95_sd": [point[k]["log_odds"] - Z95 * v["sd"], point[k]["log_odds"] + Z95 * v["sd"]]}
                                         for k, v in tb.items()}
+        add_p_values(report)
     return report
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--canaries", required=True, type=Path)
-    ap.add_argument("--extraction", required=True, type=Path, nargs="+")
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--add-p-values", type=Path, help="an existing format_model.json with a template bootstrap: add p-values, no refit")
+    ap.add_argument("--canaries", type=Path)
+    ap.add_argument("--extraction", type=Path, nargs="+")
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--calibrate", type=int, default=0, help="parametric-bootstrap refits for calibrated SDs")
     ap.add_argument("--template-bootstrap", type=int, default=0, help="refits on data resampled by template")
     args = ap.parse_args(argv)
+    if args.add_p_values:
+        report = add_p_values(json.loads(args.add_p_values.read_text()))
+        args.add_p_values.write_text(json.dumps(report, indent=2) + "\n")
+        for k, v in report["template_bootstrap"].items():
+            print(f"{k:14s} z {v['z']:+6.2f}  p {v['p']:.2e}  Bonferroni over {v['bonferroni_over']}: {v['p_bonferroni']:.3g}")
+        return
+    if not (args.canaries and args.extraction and args.out):
+        ap.error("--canaries, --extraction and --out are required unless --add-p-values is given")
     report = run(args.extraction, args.canaries, args.calibrate, log=lambda m: print(m, flush=True),
                  template_boot=args.template_bootstrap)
     args.out.mkdir(parents=True, exist_ok=True)

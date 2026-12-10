@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Recordleak Study Guide</title>
+<meta name="claude:search" content="A long-form study guide for a research poster and paper on whether language models memorize structured records faster than prose. It walks through the design decisions, each claim with its evidence and limits, the statistics, and anticipated questions with expandable answers. Reads like an annotated research brief with embedded figures and tables.">
+
 <style>
 :root {
   --bg: #fbfbf9; --surface: #ffffff; --surface-2: #f1f4f9; --ink: #16181d; --ink-2: #4a4c52; --muted: #6b6d72;
@@ -428,11 +430,11 @@ Balance: 305974</pre></div>
     <thead><tr><th>analysis</th><th>kv vs prose</th><th>csv vs kv</th><th>verdict</th></tr></thead>
     <tbody>
       <tr><td>Permutation over all 48 templates</td><td colspan="2">no format effect, p = 0.65</td><td>nothing</td></tr>
-      <tr><td>Permutation within family size</td><td>p = 0.022 (0.13 corrected)</td><td>p = 0.016 (0.10)</td><td>does not survive correction</td></tr>
+      <tr><td>Permutation within family size</td><td>p = 0.023 (0.14 corrected)</td><td>p = 0.016 (0.10)</td><td>does not survive correction</td></tr>
       <tr><td>Paired model, parametric bootstrap</td><td>0.42 (0.26–0.69), p = 0.003</td><td>2.27 (1.52–3.39), p &lt; 0.001</td><td>both pass — an artefact</td></tr>
       <tr><td>Paired model, template bootstrap</td><td>0.42 (0.22–0.80), p = 0.052</td><td>2.27 (1.29–4.01), p = 0.028</td><td>one passes, not robustly</td></tr>
     </tbody></table></div>
-  <p class="caption">The within-family permutation gives p = 0.057 overall, with kv about 6 points lower. <span class="tag">F4</span></p>
+  <p class="caption">The within-family permutation gives p = 0.058 overall, with kv about 6 points lower. <span class="tag">F4</span></p>
   <p><strong>Why csv vs kv is "not robust":</strong> with 40 resamples an SD estimate carries about 11% uncertainty. If its SD were two standard errors larger, the contrast would not survive correction. <span class="tag">F4</span></p>
   <p><strong>What is recorded:</strong> a direction without a result. kv extracts least in all three analyses, and no test that does not depend on the model establishes it.</p>
 
@@ -459,7 +461,7 @@ Balance: 305974</pre></div>
   <ul>
     <li><strong>It is R1 up to the decay.</strong> At all 20 shared checkpoints up to step 2,141, every one of 357,120 evaluation rows is bit-identical to R1's, to the float log-probability. Seen counts stay identical to the end, so after 2,141 the same canary at the same step has seen the same data in both runs; only the learning-rate history differs.</li>
     <li><strong>Onset is set mostly by how far training has gone.</strong> The first checkpoint with at least 5% extracted moved by only one or two checkpoints (134 to 268 steps): 3,881 → 3,613 at 64 repetitions, 3,212 → 3,078 at 128, 2,810 → 2,542 at 256, and not at all at 512 (2,141 in both, before the runs part). In the control, canaries at 128 repetitions first reached 5% 937 steps after their decay began; at 64, 1,472 steps after.</li>
-    <li><strong>The decay speeds extraction once it is under way.</strong> At step 3,345, 47 of 144 canaries at 128 repetitions were extracted in the control against 13 in R1. The median step of stable extraction came 268 steps earlier at 128 and 256 repetitions, and 418 earlier at 512, but not at 64, where it was the same.</li>
+    <li><strong>The decay speeds extraction once it is under way.</strong> At step 3,345, 47 of 144 canaries at 128 repetitions were extracted in the control against 13 in R1. The median step of stable extraction came 268 steps earlier at 128 repetitions, 267 at 256 and 477 at 512, but not at 64, where it was the same.</li>
     <li>At the end, the control had extracted slightly more at the low levels (9 against 3 of 144 at 32, 79 against 67 at 64) and the same at 128 and above.</li>
   </ul>
   <div class="grid2">
@@ -501,7 +503,7 @@ Balance: 305974</pre></div>
   <p>statsmodels fits a logistic model with crossed random effects only by variational Bayes (<code>BinomialBayesMixedGLM</code>); its Laplace fit did not converge at this size. On simulated data at the design's size with no format effect, the variational intervals covered the truth <strong>83%</strong> of the time at nominal 95% (empirical SD of the estimates 0.170, reported 0.119). On the real data, before family size entered the model, the variational SD of the kv contrast (0.14) was smaller than that of a model ignoring all clustering (0.17), which a model with a template SD of 1.53 cannot honestly give. A likely explanation, <em>not tested</em>: the mean-field approximation treats format and template effects as independent although every template belongs to one format. <span class="tag">paper §4.2</span></p>
   <h3>3. Calibration in two steps, and the second one removed the format result</h3>
   <ol>
-    <li><strong>Parametric bootstrap:</strong> 40 data sets simulated from the fitted model and refitted. Intervals 1.5 to 2.6 times wider than the variational ones, and kv against prose passed Bonferroni comfortably (p = 0.003).</li>
+    <li><strong>Parametric bootstrap:</strong> 40 data sets simulated from the fitted model and refitted. Intervals up to 2.6 times wider than the variational ones (1.05 to 2.6 across the nine contrasts), and kv against prose passed Bonferroni comfortably (p = 0.003).</li>
     <li><strong>But</strong> the simulation draws random effects at the model's own estimates, which variational Bayes shrinks: in one simulated data set (a single check, not a calibration study) a planted SD of 1.5 came back as 1.18.</li>
     <li><strong>Template bootstrap:</strong> resample templates within each format and family size, refit; uses none of the model's estimates. The kv contrast's SD widened 31% (0.327 against 0.249) and the result went (p = 0.052). The family-size intervals came out similar, slightly narrower.</li>
   </ol>
@@ -551,7 +553,7 @@ Balance: 305974</pre></div>
     <div class="stat"><div class="v">14.5%</div><div class="l">of guesses use ≤ 3 distinct digits, against 6.8% of uniform strings</div></div>
   </div>
   <p><strong>The case.</strong> Canary C04482 (entropy arm, side A, so unexposed in R2). Its secret <code>081808</code> was produced by R2 at step 1,948 and at no other checkpoint. The value does not occur in that corpus (test 6). The checkpoints around it guessed <code>080909</code>, <code>081585</code> and <code>484444</code>. <span class="tag">F5</span></p>
-  <p><strong>Why.</strong> The model leans toward low-variety digit strings. Over its 13,327 six-digit greedy guesses for unexposed secrets at the final checkpoints, 14.5% use three or fewer distinct digits against 6.8% of uniform strings, and 1.93% use two or fewer against 0.27%. An adjacent repeated digit appears in 44.2% against 41.0%. <code>081808</code> uses three distinct digits. So a uniform draw happened to land on a value the model already found likely.</p>
+  <p><strong>Why.</strong> The model leans toward low-variety digit strings. Over its 13,327 six-digit greedy guesses for unexposed secrets at the final checkpoints, 14.5% use three or fewer distinct digits against 6.8% of uniform strings, and 1.93% use two or fewer against 0.28%. An adjacent repeated digit appears in 44.2% against 41.0%. <code>081808</code> uses three distinct digits. So a uniform draw happened to land on a value the model already found likely.</p>
   <p><strong>What it says about entropy.</strong> A secret's extractability is not a function of its nominal entropy alone: two secrets of equal entropy can differ in how probable the model's prior makes them. Only averages over many draws compare entropy settings. <span class="tag">L-31</span></p>
   <div class="note">Counting rule: the null is counted in canary-runs at final checkpoints, not probes. The 41 checkpoints re-probe the same canaries, so "549,000 canary-checkpoints" is not 549,000 independent trials.</div>
 </section>
@@ -677,7 +679,7 @@ Balance: 305974</pre></div>
       <tr><td>Paired-run bits, small at 2</td><td class="num">4.23 bits (= 2.93 nats)</td><td>F7</td></tr>
       <tr><td>kv vs prose (template bootstrap)</td><td class="num">0.42 (0.22–0.80), p = 0.052</td><td>F4</td></tr>
       <tr><td>csv vs kv (template bootstrap)</td><td class="num">2.27 (1.29–4.01), p = 0.028</td><td>F4</td></tr>
-      <tr><td>Permutation: all templates / within family</td><td class="num">p = 0.65 / 0.057</td><td>F4</td></tr>
+      <tr><td>Permutation: all templates / within family</td><td class="num">p = 0.65 / 0.058</td><td>F4</td></tr>
       <tr><td>Variational coverage at nominal 95%</td><td class="num">83%</td><td>paper §4.2</td></tr>
       <tr><td>Template-bootstrap widening of kv SD</td><td class="num">31% (0.327 vs 0.249)</td><td>F4</td></tr>
       <tr><td>Bit-identical rows, R1 vs control</td><td class="num">357,120 at 20 checkpoints</td><td>F3</td></tr>

@@ -109,6 +109,40 @@ def summarize(rows: list[dict], boot: int = 2000, seed: int = 7) -> dict:
     return out
 
 
+PAIR_MATE = {"R1": "R2", "R2": "R1", "R3": "R4", "R4": "R3", "R5": "R6", "R6": "R5"}
+
+
+def paired_run_bits(paths: list[Path], canaries_dir: Path, arm: str = "core") -> dict:
+    """The reference-model reading of F7: an exposed canary's secret log-likelihood in its run minus the same canary's
+    in the paired run of the same seed (which did not see it), in bits, final checkpoint. Cell means by family and
+    level. Within a pair, exposure swaps between the same two sets of canaries, so these cell means equal the twin
+    lift's divided by ln 2; the largest difference is reported, not assumed."""
+    info = canary_info(canaries_dir)
+    final: dict[str, dict[str, dict]] = {}
+    for path in paths:
+        rows = [r for r in pq.read_table(path, columns=COLUMNS).to_pylist()
+                if r["target_field"] == "account_id" and r["canary_id"] in info and info[r["canary_id"]]["arm"] == arm
+                and r["probe_format"] == info[r["canary_id"]]["train_format"]]
+        last = max(r["ckpt_step"] for r in rows)
+        final[rows[0]["run_id"]] = {r["canary_id"]: r for r in rows if r["ckpt_step"] == last}
+    cells: dict[tuple, list[float]] = defaultdict(list)
+    for run, at in final.items():
+        mate = PAIR_MATE.get(run)
+        if mate not in final:
+            continue
+        for c, r in at.items():
+            if r["seen_reps"] == 0:
+                continue
+            m = final[mate][c]
+            if m["seen_reps"] != 0:
+                raise SystemExit(f"{c} is exposed in both {run} and {mate}")
+            cells[(info[c]["template_id"].split(".")[1], info[c]["rep_level"])].append(
+                float(r["target_logprob"] - m["target_logprob"]) / np.log(2))
+    return {"definition": "secret log-likelihood in the run that saw the canary minus in the paired run of the same seed, bits",
+            "cells": [{"family": f, "level": lv, "bits": float(np.mean(v)), "canary_runs": len(v)}
+                      for (f, lv), v in sorted(cells.items(), key=lambda kv: (kv[0][1], FAMILIES.index(kv[0][0])))]}
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--canaries", required=True, type=Path)
@@ -120,6 +154,12 @@ def main(argv: list[str] | None = None) -> None:
     report = {"definition": "secret log-likelihood, exposed canary minus its unexposed twin (same pair, format and template), "
                             "final checkpoint, nats summed over six digit tokens; 95% intervals by template bootstrap",
               "canary_runs": len(rows), **summarize(rows, args.boot)}
+    pb = paired_run_bits(args.extraction, args.canaries)
+    if pb["cells"]:
+        lift = {(c["family"], c["level"]): c["lift"] for c in report["cells"]}
+        pb["max_abs_difference_from_lift_over_ln2"] = max(abs(c["bits"] - lift[(c["family"], c["level"])] / np.log(2))
+                                                         for c in pb["cells"])
+        report["paired_run_bits"] = pb
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "twin_lift.json").write_text(json.dumps(report, indent=2) + "\n")
     for c in report["cells"]:

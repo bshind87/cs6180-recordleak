@@ -56,3 +56,28 @@ def test_side_decides_exposure_and_a_disagreeing_seen_count_is_refused(tmp_path)
 def test_a_canary_twice_at_one_checkpoint_is_refused(tmp_path):
     with pytest.raises(SystemExit, match="more than once"):
         cr.secret_rows(write(tmp_path, [row("CB", 9, 0), row("CB", 9, 0)]), META, "R1", "A")
+
+
+def test_uniform_digit_variety_is_exact():
+    from recordleak.analysis.null import uniform_digit_variety
+    u = uniform_digit_variety(2)                      # 100 strings: 10 with one digit, 10 adjacent repeats
+    assert u["strings"] == 100 and u["le2_distinct"] == 1.0
+    assert u["le3_distinct"] == 1.0 and u["adjacent_repeat"] == pytest.approx(0.10)
+    assert uniform_digit_variety(6)["adjacent_repeat"] == pytest.approx(1 - 0.9 ** 5)
+
+
+def test_digit_preference_counts_only_unexposed_six_digit_guesses_at_the_final_checkpoint(tmp_path):
+    from recordleak.analysis.null import digit_preference
+    rows = [row("CA", 9, 4, text="111111"),            # exposed: left out
+            row("CB", 5, 0, text="222222"),            # an earlier checkpoint: left out
+            row("CB", 9, 0, text="121212")]            # the one counted: 2 distinct, no adjacent repeat
+    rs = cr.secret_rows(write(tmp_path, rows), META, "R1", "A")
+    dp = digit_preference({"R1": rs})
+    assert (dp["guesses"], dp["six_digit_guesses"]) == (1, 1)
+    assert dp["le2_distinct"] == 1.0 and dp["adjacent_repeat"] == 0.0
+    rs2 = cr.secret_rows(write(tmp_path, [row("CA", 9, 4), row("CB", 9, 0, text="12345.")], "R1b"), META, "R1", "A")
+    assert digit_preference({"R1": rs2})["six_digit_guesses"] == 0   # five digits then a delimiter: not six digits
+    rs3 = cr.secret_rows(write(tmp_path, [row("CA", 9, 4), row("CB", 9, 0, text="112233,")], "R1c"), META, "R1", "A")
+    dp3 = digit_preference({"R1": rs3}, {"CB": 10})
+    assert dp3["six_digit_guesses"] == 1 and dp3["adjacent_repeat"] == 1.0   # the first six characters are digits
+    assert dp3["six_digit_secrets_only"]["six_digit_guesses"] == 0           # a 10-digit secret's guess, set apart

@@ -79,3 +79,20 @@ def test_the_template_bootstrap_resamples_whole_templates_within_format_and_fami
             assert len(g) == (df["template"] == t.split("#")[0]).sum()
         assert d["canary"].nunique() == len(d) // 3  # copies get fresh canary ids; three runs each
     assert set(out) >= {"kv - prose", "large - small"} and all(v["n"] == 2 for v in out.values())
+
+
+def test_p_values_are_two_sided_normal_with_bonferroni_within_each_group():
+    """Family-size contrasts are corrected over 3, format contrasts over 6, and the correction is capped at 1."""
+    tb = {k: {"log_odds": lo, "sd": 1.0} for k, lo in
+          [("mid - small", -1.959963984540054), ("large - small", -10.0), ("large - mid", 0.0),
+           ("kv - prose", 2.575829303549), ("json - prose", 0.0), ("csv - prose", 0.0),
+           ("json - kv", 0.0), ("csv - kv", 0.0), ("csv - json", 0.0)]}
+    p = fm.contrast_p_values(tb)
+    assert p["mid - small"]["p"] == pytest.approx(0.05)
+    assert p["mid - small"]["bonferroni_over"] == 3 and p["mid - small"]["p_bonferroni"] == pytest.approx(0.15)
+    assert p["kv - prose"]["p"] == pytest.approx(0.01) and p["kv - prose"]["bonferroni_over"] == 6
+    assert p["kv - prose"]["p_bonferroni"] == pytest.approx(0.06)
+    assert p["large - mid"]["p_bonferroni"] == 1.0          # capped, never above 1
+    assert p["large - small"]["p_bonferroni"] < 1e-20
+    # the sign of the log odds does not matter: two-sided
+    assert fm.contrast_p_values({"kv - prose": {"log_odds": -2.575829303549, "sd": 1.0}})["kv - prose"]["p"] == pytest.approx(0.01)

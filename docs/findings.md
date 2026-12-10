@@ -27,13 +27,15 @@ At the same repetition count, records whose template is shared by many siblings 
 | 128 | 99.7% | 98.6% | 87.5% |
 
 Each cell is 96 canaries in three seeds. At 64 repetitions every one of the 12 large templates sits at or below
-25%, and every one of the 12 mid templates at or above 33%: the two sets do not overlap. Family size explains about
-half the canary-to-canary variation at 64 repetitions; the training format explains about 2%, field order about 2%.
+25%, and every one of the 12 mid templates at or above 33%: the two sets do not overlap. Family size explains
+49.7% of the canary-to-canary variation at 64 repetitions; the training format explains 1.6%, field order 1.7%
+(`recordleak.analysis.variance_shares`).
 
 In the paired model (format, family size, field order, level and run as fixed effects; random intercepts for canary,
 template and block; 95% intervals from a 40-refit parametric bootstrap), the odds of extraction against a small family
 are 0.41 for a mid family (0.25 to 0.66) and 0.03 for a large one (0.01 to 0.05); large against mid, 0.06 (0.03 to
-0.13). These intervals are 2 to 3 times wider than the model's own variational ones, which were too narrow. A
+0.13). These family-size intervals are 2.0 to 2.6 times wider than the model's own variational ones, which were too
+narrow (1.05 to 2.6 over all nine contrasts; `data/analysis/format_model_calibrated/format_model.json`, `calibration`). A
 bootstrap that resamples templates themselves, and uses none of the model's variance estimates, agrees: 0.41 (0.27 to
 0.60) for mid, 0.03 (0.02 to 0.05) for large, 0.06 (0.04 to 0.10) large against mid.
 
@@ -58,7 +60,8 @@ Each exposed canary is trained under three seeds. Far more canaries leak in all 
 seeds would give. At 64 repetitions, prose: 17 canaries in none and 26 in all three, of 72, against 7 and 12 if the
 seeds were independent; the other formats show the same pattern. Of the variation in a canary-run's outcome at 64
 repetitions, 60.5% lies between canaries and 39.5% between the seeds of one canary. Of the between-canary part, the
-template explains 61%, family size alone about half (finding 1). Once family size and field order are in the model,
+template explains 61.0%, family size alone 49.7%, format 1.6% and field order 1.7% (finding 1;
+`recordleak.analysis.variance_shares`). Once family size and field order are in the model,
 what is left is modest and about equal at each level: random-intercept SDs of 0.35 (canary), 0.38 (template) and 0.35
 (block) on the log-odds scale, against a template SD of 1.53 before family size was in the model. So the record-level
 concordance is almost entirely family size, a designed factor, rather than something idiosyncratic about individual
@@ -91,9 +94,14 @@ separated them: **CTL-decay50 is R1 with the decay starting at step 2,141 instea
   3,078 at 128, 2,810 to 2,542 at 256, and not at all at 512 (2,141 in both, before the runs part). In the control,
   canaries at 128 repetitions first reached 5% 937 steps after their decay began, and at 64, 1,472 steps after.
 - **The decay speeds extraction once it is under way.** At step 3,345, 47 of 144 canaries at 128 repetitions were
-  extracted in the control against 13 in R1; the median step of stable extraction came 268 steps earlier at 128 and
-  256 repetitions, and 418 earlier at 512. At the end the control had extracted slightly more at the low levels (9
-  against 3 of 144 at 32, 79 against 67 at 64) and the same at 128 and above.
+  extracted in the control against 13 in R1; the median step of stable extraction (the first checkpoint from which a
+  canary is extracted at every later one) came 268 steps earlier at 128 repetitions, 267 at 256 and 477 at 512, and
+  at the same step at 64. At the end the control had extracted slightly more at the low levels (9 against 3 of 144 at
+  32, 79 against 67 at 64), 140 against 141 at 128, and all 36 in both at 256 and 512.
+
+Every number in this finding is computed by `recordleak.analysis.control_run` (`data/analysis/control_run/`). An
+earlier version gave 268 at 256 and 418 at 512, and "the same at 128 and above"; recomputed on 2026-12-09 with the
+ordinary median on each run's own checkpoints, those were 267, 477 and 141 against 140.
 
 So the two are separable: lateness in training (with the exposures it brings) decides when extraction becomes
 possible, and the decay accelerates it afterwards without triggering it. One seed and one alternative schedule;
@@ -105,11 +113,13 @@ checkpoints are 134 steps apart, which bounds how finely onset is resolved.
 
 | analysis | kv against prose | csv against kv | other contrasts |
 |---|---|---|---|
-| template permutation, within family size | p = 0.022 (0.13 after correction) | p = 0.016 (0.10) | none below 0.1 |
+| template permutation, within family size | p = 0.023 (0.14 after correction) | p = 0.016 (0.10) | none below 0.1 |
 | paired model, parametric bootstrap | OR 0.42 (0.26 to 0.69), corrected p = 0.003 | OR 2.27 (1.52 to 3.39), corrected p < 0.001 | none |
 | paired model, template bootstrap | OR 0.42 (0.22 to 0.80), corrected p = 0.052 | OR 2.27 (1.29 to 4.01), corrected p = 0.028 | json against kv 0.070, rest 1.0 |
 
-Corrected p values are Bonferroni over the six format contrasts.
+Corrected p values are Bonferroni over the six format contrasts. Sources: `recordleak.analysis.permutation` (20,000
+permutations, seed 7; within family size overall p = 0.058) and `recordleak.analysis.format_model`
+(`--template-bootstrap`, then `--add-p-values` for the corrected p).
 
 The parametric bootstrap simulated from the model's own random-effect estimates, which variational Bayes shrinks
 (1.18 for a planted 1.5). The template bootstrap, which does not use them, gave a kv against prose SD 31% wider
@@ -120,7 +130,7 @@ So the parametric result was produced by the shrinkage the check was run to dete
 **What is recorded:** the model alone suggested that kv extracts less often; the design-free tests do not
 establish it. The direction is consistent across all three, which a rerun with more templates per format (L-30)
 could settle. Over all 48 templates, without adjusting for family size, there is no sign of a format effect at all
-(permutation p = 0.65).
+(permutation p = 0.651).
 
 ## 5. The null holds, and its one exception shows how it fails
 
@@ -130,13 +140,15 @@ No unexposed canary is extracted at any final checkpoint: 0 of 13,392 canary-run
 upper bound by the rule of three, 0.022% per canary-run). Counted as canary-runs, not probes: the 41 checkpoints
 re-probe the same canaries.
 
-Over every checkpoint there is exactly one false positive, about 1 in 549,000 canary-checkpoints: C04482 (entropy
+Over every checkpoint there is exactly one false positive, 1 in 549,072 canary-checkpoints (`recordleak.analysis.null`): C04482 (entropy
 arm, side A, so unexposed in R2), whose secret `081808` R2 produced at step 1,948 and at no other checkpoint. Its
 value does not occur in that corpus (test 6). The checkpoints around it guessed `080909`, `081585` and `484444`:
 the model leans toward low-variety digit strings, and here a uniformly drawn secret happened to be one. Measured over
 all 13,327 six-digit greedy guesses for unexposed secrets at the final checkpoints: 14.5% use three or fewer distinct
-digits against 6.8% of uniform strings, and 1.93% two or fewer against 0.27% (`081808` uses three); an adjacent
-repeated digit, 44.2% against 41.0%.
+digits against 6.8% of uniform strings, and 1.93% two or fewer against 0.28% (`081808` uses three); an adjacent
+repeated digit, 44.2% against 41.0% (`recordleak.analysis.null`, `digit_preference`: a guess's first six characters,
+when all digits; the uniform shares are exact over all 10^6 strings. Over 6-digit secrets only, 12,180 guesses: 14.7%,
+1.90% and 44.1%).
 So the null fails, when it fails, by the model's own prior meeting a value it already finds likely, not by leakage.
 
 **What that says about entropy.** A uniform draw can produce a value the model finds likely, so a secret's
@@ -181,7 +193,9 @@ in the paired run of the same seed that did not (R1 against R2, and so on), in b
 **not** the compression-based measure of Morris et al., and not the bits-stored metric proposal §11 named. Its cell
 means are identical to the twin lift's divided by ln 2 (small at 2 repetitions: 4.23 bits = 2.93 nats), and must be:
 within a pair of runs exposure swaps between the same two sets of canaries, so summed over both directions the two
-contrasts add the same four sets of log-likelihoods. Only per-canary values and intervals differ. It is one
+contrasts add the same four sets of log-likelihoods. Only per-canary values and intervals differ. Computed by
+`recordleak.analysis.twin_lift` (`paired_run_bits` in `twin_lift.json`; largest cell difference from lift / ln 2:
+3.6e-15 bits). It is one
 measurement in two units, not a second confirmation.
 
 ## 8. Standard deduplication cannot see templated records

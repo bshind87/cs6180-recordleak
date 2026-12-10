@@ -51,3 +51,24 @@ def test_summary_cells_and_the_large_minus_small_difference():
     cells = {(c["family"], c["level"]): c for c in s["cells"]}
     assert cells[("small", 2)]["lift"] == 3.0 and cells[("large", 2)]["lift"] == 0.0
     assert s["large_minus_small"][0]["difference"] == -3.0 and s["large_minus_small"][0]["ci95"] == [-3.0, -3.0]
+
+
+def test_paired_run_bits_take_the_same_canary_in_the_paired_run(tmp_path, monkeypatch):
+    """R1 sees A1, R2 does not: the reading is A1 in R1 minus A1 in R2, in bits, at the final checkpoint only."""
+    import math
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    monkeypatch.setattr(tl, "canary_info", lambda _: INFO)
+    def r(run, c, step, seen, lp):
+        return {"run_id": run, "ckpt_step": step, "canary_id": c, "probe_format": "json", "target_field": "account_id",
+                "seen_reps": seen, "target_logprob": lp, "greedy_hit": False}
+    paths = []
+    for run, rows in {"R1": [r("R1", "A1", 9, 4, -10.0), r("R1", "B1", 9, 0, -13.0), r("R1", "A1", 5, 2, -50.0)],
+                      "R2": [r("R2", "A1", 9, 0, -12.0), r("R2", "B1", 9, 4, -11.0), r("R2", "A1", 5, 0, -1.0)]}.items():
+        p = tmp_path / f"{run}.parquet"
+        pq.write_table(pa.Table.from_pylist(rows), p)
+        paths.append(p)
+    cells = tl.paired_run_bits(paths, tmp_path)["cells"]
+    assert len(cells) == 1 and cells[0]["canary_runs"] == 2
+    # A1: (-10 - -12)/ln2 in R1; B1: (-11 - -13)/ln2 in R2; both 2 nats
+    assert cells[0]["bits"] == pytest.approx(2 / math.log(2))
