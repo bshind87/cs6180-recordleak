@@ -74,7 +74,7 @@ const add = (...xs) => xs.flat().forEach((x) => body.push(x));
 add(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("Do records leak faster than prose?")] }),
   new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Records leak by family, not by format: sibling interference sets the repetition threshold for memorized records in small language models trained from scratch", size: 24, color: "3D3D3A" })] }),
   new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Bhalchandra Shinde, Sia Sopori, Jahnavi Reddy Poddutoori", size: 22 })] }),
-  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 320 }, children: [new TextRun({ text: "CS6180, Northeastern University · ", size: 20, color: MUTED }), new TextRun({ text: "draft of 2026-12-09", size: 20, color: MUTED, highlight: "yellow" })] }));
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 320 }, children: [new TextRun({ text: "CS6180, Northeastern University", size: 20, color: MUTED })] }));
 
 add(H1("Abstract"),
   P("We planted synthetic customer records at known repetition counts in the training data of small GPT-style models trained from scratch, to test whether records serialized as key–value text, JSON or CSV are memorized at fewer repetitions than the same facts written as prose. Extraction has a sharp repetition threshold in this one-epoch run, read at its end: across formats, 2 to 7% of secrets are extracted at 32 repetitions, 43 to 55% at 64 and 91 to 97% at 128. Format was our pre-specified primary comparison, and it is not established: in a paired model calibrated by a bootstrap over templates one contrast (csv against kv) passes a correction for multiple comparisons, but not robustly, and a permutation test over templates finds none. What does decide whether a record leaks is how many other records share its template. At the same repetition count, a record that shares its template with 2,047 other records has about 3% of the extraction odds of a record whose template is rare (odds ratio 0.03, 95% interval 0.02 to 0.05), and the separation is visible from the second repetition, long before anything can be extracted. The effect was predicted, with a proposed mechanism, before any data existed; its size was not, and the mechanism itself is untested here. In one control run on a second schedule, when extraction begins is set mostly by how far training has gone, and a learning-rate decay accelerates extraction once under way without triggering it. Standard deduplication cannot see these records: near-duplicate filtering finds no shared five-word shingle among 34 million sibling pairs, and exact-substring filtering at the published length cannot reach records shorter than 50 tokens, which includes every prose and csv record; family sizes, and the protection they give, are left intact. The evaluation is extraction-only: greedy extraction and the target's log-likelihood."));
@@ -226,10 +226,10 @@ add(H1("Appendix B. Validity of the pipeline"),
   P("**Code identity.** Every training job records a hash of the source it ran, and a paired run refuses to start if its pair would mix source trees. [[D-053]]"));
 
 add(H1("Use of AI tools"),
-  P("==*Draft, to confirm or remove:* code, analysis and drafting were done with the assistance of an AI coding assistant (Claude Code); all design decisions, runs and results were reviewed by the authors, and every reported number was computed from the released evaluation tables.=="));
+  P("Part of the code, analysis and drafting was done with the assistance of an AI coding assistant (Claude Code). All design decisions, runs and results were reviewed by the authors, and every reported number is computed by the code in this repository from the runs' evaluation tables and the corpus build records."));
 
 add(H1("References"),
-  P("*Every entry was checked against its arXiv record (December 2026), and the venues of entries 1 to 6 against the venue's own page; ==the venues of entries 7 and 9 are as their arXiv records state==.*", { spacing: { after: 120 } }),
+  P("*Every entry was checked against its arXiv record (December 2026), and the venues of entries 1 to 6 against the venue's own page.*", { spacing: { after: 120 } }),
   N("Carlini et al. *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks.* USENIX Security 2019; arXiv 1802.08232."),
   N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* ICLR 2023; arXiv 2202.07646."),
   N("Morris et al. *How much can language models memorize?* ICML 2026; arXiv 2505.24832 (as *How much do language models memorize?*)."),
@@ -238,7 +238,7 @@ add(H1("References"),
   N("Tirumala et al. *Memorization Without Overfitting: Analyzing the Training Dynamics of Large Language Models.* NeurIPS 2022; arXiv 2205.10770."),
   N("Bordt et al. *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models.* COLM 2024; arXiv 2404.06209."),
   N("Niimi. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation.* arXiv 2511.08877, 2025."),
-  N("Nemecek et al. *Quantifying Memorization and Privacy Risks in Genomic Language Models.* ACM BCB 2026; arXiv 2603.08913."));
+  N("Nemecek et al. *Quantifying Memorization and Privacy Risks in Genomic Language Models.* arXiv 2603.08913, 2026."));
 
 const doc = new Document({
   creator: "Bhalchandra Shinde", title: "Do records leak faster than prose?",

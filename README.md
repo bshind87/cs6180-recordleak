@@ -21,13 +21,14 @@ In the experiment itself, no tuple is shown to the model in more than one format
 
 ## Status
 
-As of 2026-12-07:
+As of 2026-12-09:
 - **Done:**
   - six core runs (3 seeds × corpora A and B, R1 to R6) and one control run on a second learning-rate schedule (CTL-decay50), all trained and evaluated on the Explorer cluster;
   - the run data copied off the cluster and verified by checksum (453 files, 32.5 GB);
-  - the analysis.
+  - the analysis, with every number in the paper and on the poster traced to the code and output file that produced it (the table below).
 - **Every finding has a final status** in [findings.md](docs/findings.md).
-- **Being written:** the paper and the poster (`docs/writeup/`). Poster session 2026-12-16; write-up due 2026-12-18.
+- **Poster:** done (`docs/writeup/recordleak-poster.pdf`, 36 × 24 in), poster #14 at the 2026-12-16 session.
+- **Paper:** being finalised (`docs/writeup/recordleak-paper.docx`); due 2026-12-18. Passages still to review are highlighted in yellow.
 - **Planned but not computed:** exposure, bits stored and role loss, and cross-format probing (L-32 in [design.md](docs/design.md) §8). The evaluation is greedy extraction and the secret's log-likelihood only.
 
 The progress log in [plan.md](docs/plan.md) records what was measured and when.
@@ -176,7 +177,7 @@ docs/
   plan.md                    scope, schedule, run matrix, progress log
   findings.md                the results, each with its status
   writeup-outline.md         the paper's structure and drafting rules
-  writeup/                   paper, poster and study guide; figures/
+  writeup/                   paper, poster, talk deck, study guide, team guide, planted-records list, their build scripts; figures/
   briefs/                    task briefs and method proposals
 third_party/nanoGPT/         vendored at a pinned commit (VENDORED.md); our changes kept as separate commits
 recordleak/
@@ -184,7 +185,8 @@ recordleak/
   corpus/                    base split, tokenizer, background, base-text index, injection and packing
   train/                     deterministic resumable loader, schedule, checkpoints, logs, determinism check
   eval/                      greedy extraction and target likelihood; exposure (benchmarked, not run on core models)
-  analysis/                  dose-response, twin lift, paired format model, dedup, figures
+  analysis/                  dose-response, twin lift, paired format model, dedup, figures, null, variance shares,
+                             permutation, control run, variational-coverage simulation; canary_runs.py shared loading
   pipeline/                  login-node chain driver for Explorer (topup.py)
 configs/                     slice, pilot and core canary configs; runs/ holds one config per run
 scripts/                     blocklist and FineWeb fetchers, accepted-space estimate, copy-off pull
