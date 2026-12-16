@@ -409,6 +409,29 @@ Balance: 305974</pre></div>
    <tr><td>Time</td><td>about 30–32 minutes of training per run, then evaluation</td><td>e.g. R1 32:05, R2 29:51; evaluating R1's 41 checkpoints took about 13 minutes</td></tr>
   </tbody>
  </table></div>
+
+ <h3>Compute we used</h3>
+ <p>From the cluster's job logs: about <strong>3.5 GPU-hours of training</strong> and <strong>1.5 GPU-hours of evaluation</strong> for all seven runs, about 5 GPU-hours in total, each run on one NVIDIA H200.</p>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>run</th><th>GPU (node)</th><th class="n">training</th><th class="n">throughput</th><th class="n">evaluation</th></tr></thead>
+  <tbody>
+   <tr><td>R1</td><td>H200 (d4052)</td><td class="n">31.9 min</td><td class="n">587k tok/s</td><td class="n">786 s</td></tr>
+   <tr><td>R2</td><td>H200 (d4054)</td><td class="n">29.4 min</td><td class="n">636k tok/s</td><td class="n">785 s</td></tr>
+   <tr><td>R3</td><td>H200 (d4054)</td><td class="n">29.5 min</td><td class="n">634k tok/s</td><td class="n">783 s</td></tr>
+   <tr><td>R4</td><td>H200 (d4052)</td><td class="n">31.3 min</td><td class="n">598k tok/s</td><td class="n">793 s</td></tr>
+   <tr><td>R5</td><td>H200 (d4053)</td><td class="n">29.4 min</td><td class="n">636k tok/s</td><td class="n">783 s</td></tr>
+   <tr><td>R6</td><td>H200 (d4053)</td><td class="n">29.5 min</td><td class="n">634k tok/s</td><td class="n">776 s</td></tr>
+   <tr><td>Control</td><td>H200 (d4053)</td><td class="n">29.9 min</td><td class="n">627k tok/s</td><td class="n">700 s</td></tr>
+   <tr><td><strong>Total</strong></td><td></td><td class="n"><strong>≈3.5 GPU-h</strong></td><td></td><td class="n"><strong>≈1.5 GPU-h</strong></td></tr>
+  </tbody>
+ </table></div>
+ <ul>
+  <li><strong>Per job:</strong> 1 × NVIDIA H200 (≈140 GB of GPU memory), 4 CPU cores, 64 GB RAM, on Northeastern's Explorer cluster; bf16, deterministic mode, PyTorch 2.5.1 with CUDA 12.1.</li>
+  <li><strong>Each run:</strong> 4,282 steps over ≈1.12B tokens in one job, inside a 45-minute limit, so no run needed a resume. The six core runs overlapped and finished within about 3.5 hours of wall-clock time on Nov 26.</li>
+  <li><strong>Before the real runs:</strong> about 4 GPU-minutes of test runs, including the first GPU check on a Tesla V100 and a run deliberately killed and resumed on another H200 to prove bit-identical resume.</li>
+  <li><strong>Analysis:</strong> on a laptop CPU; the slowest steps were the bootstraps (40 refits, about a minute each) and the two coverage simulations (about 45 minutes each).</li>
+ </ul>
+ <p class="sub">Not counted: queue waiting time, benchmark and environment-check jobs, and the CPU job that built the corpus.</p>
  </div>
  <figure>
   <div class="svgbox">
@@ -573,7 +596,7 @@ Balance: 305974</pre></div>
 
  <h3>The model and training</h3>
  <details class="qa"><summary>What model did you use?</summary><div class="a"><p>nanoGPT, a small GPT-2-style transformer: 12 layers, 8 attention heads, width 512, context 1,024 tokens, about 46 million parameters, trained from scratch.</p></div></details>
- <details class="qa"><summary>How much data and compute?</summary><div class="a"><p>About 1.1 billion tokens of FineWeb-Edu, one pass, 4,282 steps of 256 sequences. Each run took about 30 to 32 minutes on one H200 GPU, plus evaluation. Six runs and one control.</p></div></details>
+ <details class="qa"><summary>How much data and compute?</summary><div class="a"><p>About 1.1 billion tokens of FineWeb-Edu, one pass, 4,282 steps of 256 sequences. Each run took about 30 to 32 minutes on one NVIDIA H200, plus about 13 minutes of evaluation. All seven runs together: about 3.5 GPU-hours of training and 1.5 of evaluation, around 5 GPU-hours.</p></div></details>
  <details class="qa"><summary>Why only 46M parameters? Does it apply to big models?</summary><div class="a"><p>One model size is a limitation and we make no scaling claim. Whether larger models show the same family effect is open.</p></div></details>
  <details class="qa"><summary>Why your own tokenizer?</summary><div class="a"><p>So every digit is its own token and a secret is exactly six tokens in every format. GPT-2's tokenizer would use more than half the model for embeddings and splits numbers inconsistently. We trained it before adding any records so it cannot give away which records are exposed.</p></div></details>
  <details class="qa"><summary>What does "deterministic" mean and why care?</summary><div class="a"><p>Same inputs give bit-identical results. A run killed and resumed on another GPU matched an uninterrupted one exactly. That is what let us compare R1 with the control run row by row: they agree in all 357,120 rows before the control's change.</p></div></details>
@@ -637,6 +660,7 @@ Balance: 305974</pre></div>
    <tr><td>Corpus</td><td class="n">≈1.1B tokens, 2% background, 0.7% planted</td></tr>
    <tr><td>Training</td><td class="n">1 epoch, 4,282 steps × 256 windows</td></tr>
    <tr><td>Runs</td><td class="n">R1–R6 (3 seeds × A/B) + 1 control</td></tr>
+   <tr><td>Compute</td><td class="n">1 H200 per run; ≈3.5 GPU-h training + ≈1.5 GPU-h evaluation</td></tr>
    <tr><td>Checkpoints</td><td class="n">41 per run</td></tr>
    <tr><td>Canaries / fillers</td><td class="n">5,952 / 34,432</td></tr>
    <tr><td>Threshold (by format)</td><td class="n">0 at ≤8 · 2–7% at 32 · 43–55% at 64 · 91–97% at 128</td></tr>
