@@ -5,7 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const {
   Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, ImageRun, Table, TableRow, TableCell,
-  WidthType, BorderStyle, ShadingType, LevelFormat, PageNumber, Footer, Header, TabStopType,
+  WidthType, BorderStyle, ShadingType, LevelFormat, PageNumber, Footer, Header, TabStopType, ExternalHyperlink,
 } = require("docx");
 
 const FIG = process.argv[2];
@@ -13,10 +13,10 @@ const OUT = process.argv[3];
 const FONT = "Calibri";
 const INK = "1A1A1A", MUTED = "6B6B66", RULE = "C3C2B7", HEAD_FILL = "EEEDE8";
 
-// ---------- inline markup: **bold**, *italic*, [[tag]], ==needs review (yellow highlight)== ----------
+// ---------- inline markup: **bold**, *italic*, [[tag]], [text](url), ==needs review (yellow highlight)== ----------
 function runs(text, base = {}) {
   const out = [];
-  const re = /(==[^=]+==|\*\*[^*]+\*\*|\*[^*]+\*|\[\[[^\]]+\]\])/g;
+  const re = /(==[^=]+==|\*\*[^*]+\*\*|\*[^*]+\*|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)\s]+\))/g;
   let last = 0, m;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(new TextRun({ text: text.slice(last, m.index), ...base }));
@@ -24,6 +24,10 @@ function runs(text, base = {}) {
     if (t.startsWith("==")) out.push(...runs(t.slice(2, -2), { ...base, highlight: "yellow" }));
     else if (t.startsWith("**")) out.push(...runs(t.slice(2, -2), { ...base, bold: true }));
     else if (t.startsWith("[[")) out.push(new TextRun({ text: ` [${t.slice(2, -2)}]`, style: "EvidenceTag" }));
+    else if (t.startsWith("[")) {
+      const [, label, link] = t.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      out.push(new ExternalHyperlink({ link, children: [new TextRun({ text: label, ...base, color: "1F5FA8", underline: {} })] }));
+    }
     else out.push(...runs(t.slice(1, -1), { ...base, italics: true }));
     last = m.index + t.length;
   }
@@ -74,7 +78,8 @@ const add = (...xs) => xs.flat().forEach((x) => body.push(x));
 add(new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun("Do records leak faster than prose?")] }),
   new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Records leak by family, not by format: sibling interference sets the repetition threshold for memorized records in small language models trained from scratch", size: 24, color: "3D3D3A" })] }),
   new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "Bhalchandra Shinde, Sia Sopori, Jahnavi Reddy Poddutoori", size: 22 })] }),
-  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 320 }, children: [new TextRun({ text: "CS6180, Northeastern University", size: 20, color: MUTED })] }));
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 60 }, children: [new TextRun({ text: "CS6180, Northeastern University", size: 20, color: MUTED })] }),
+  new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 320 }, children: [new TextRun({ text: "Code: ", size: 20, color: MUTED }), ...runs("[github.com/bshind87/cs6180-recordleak](https://github.com/bshind87/cs6180-recordleak)", { size: 20 })] }));
 
 add(H1("Abstract"),
   P("A language model *generalizes* when it learns what its training data have in common, such as the shape of a record format, and *memorizes* when it stores something specific to one training example that those regularities cannot predict. Following Carlini et al. [1, 2], we call a planted record memorized when the model, given the record's text up to a random six-digit secret, reproduces the secret exactly, which generalization alone cannot do. This study asks how many times a structured record must appear in training before it is memorized in this sense, and whether that number depends on the record's serialization: key–value text, JSON, CSV or prose. We planted synthetic customer records at known repetition counts in the training data of small GPT-style models trained from scratch, comparing each structured format with matched records written as prose. Extraction has a sharp repetition threshold in this one-epoch run, read at its end: across formats, 2 to 7% of secrets are extracted at 32 repetitions, 43 to 55% at 64 and 91 to 97% at 128. Format, the pre-specified primary comparison, is not established: a permutation test over templates finds no format effect, and the one contrast that passes a bootstrap-calibrated correction (csv against kv) is not robust. What does decide whether a record leaks is how many other records share its template. At the same repetition count, a record that shares its template with 2,047 other records has about 3% of the extraction odds of a record whose template is rare (odds ratio 0.03, 95% interval 0.02 to 0.05), and the separation is visible from the second repetition, long before anything can be extracted. The effect was predicted, with a proposed mechanism (a large family lets the model generalize over the family's values instead of memorizing each record's own), before any data existed; its size was not, and the mechanism itself is untested here. In one control run on a second schedule, when extraction begins is set mostly by how far training has gone, and a learning-rate decay accelerates extraction once under way without triggering it. Standard near-duplicate and exact-substring deduplication cannot see these records, so family sizes, and the protection they give, survive it. The evaluation is extraction-only: greedy extraction and the target's log-likelihood."));
@@ -231,20 +236,23 @@ add(H1("Appendix B. Validity of the pipeline"),
   P("**The containment failure the invariant tests caught.** Our first full corpus failed the test that no value of an unexposed canary occurs anywhere in the corpus that hides it. The cause was in our own generator: uniqueness was checked on whole strings only, so a filler surname could contain a canary's city (Cluhuspea inside Cluhuspeal), and a 10-digit secret could contain another canary's 6-digit secret. The generator now rejects any value inside another, in either direction, and the corpus was rebuilt under a new identifier before any core training. [[D-052]]"),
   P("**Code identity.** Every training job records a hash of the source it ran, and a paired run refuses to start if its pair would mix source trees. [[D-053]]"));
 
+add(H1("Code availability"),
+  P("The code, configurations, tests and analyses behind every number in this paper are at [https://github.com/bshind87/cs6180-recordleak](https://github.com/bshind87/cs6180-recordleak). The repository's README gives the command that reproduces the headline family-size result and a table tracing each reported number to the module and output file that produced it. The trained runs' outputs, canary sets and corpora (about 32.5 GB) are not in the repository."));
+
 add(H1("Use of AI tools"),
   P("Part of the code, analysis and drafting was done with the assistance of an AI coding assistant (Claude Code). All design decisions, runs and results were reviewed by the authors, and every reported number is computed by the code in this repository from the runs' evaluation tables and the corpus build records."));
 
 add(H1("References"),
   P("*Every entry was checked against its arXiv record (December 2026), and the venues of entries 1 to 6 against the venue's own page.*", { spacing: { after: 120 } }),
-  N("Carlini et al. *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks.* USENIX Security 2019; arXiv 1802.08232."),
-  N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* ICLR 2023; arXiv 2202.07646."),
-  N("Morris et al. *How much can language models memorize?* ICML 2026; arXiv 2505.24832 (as *How much do language models memorize?*)."),
-  N("Lee et al. *Deduplicating Training Data Makes Language Models Better.* ACL 2022; arXiv 2107.06499."),
-  N("Kandpal et al. *Deduplicating Training Data Mitigates Privacy Risks in Language Models.* ICML 2022; arXiv 2202.06539."),
-  N("Tirumala et al. *Memorization Without Overfitting: Analyzing the Training Dynamics of Large Language Models.* NeurIPS 2022; arXiv 2205.10770."),
-  N("Bordt et al. *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models.* COLM 2024; arXiv 2404.06209."),
-  N("Niimi. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation.* arXiv 2511.08877, 2025."),
-  N("Nemecek et al. *Quantifying Memorization and Privacy Risks in Genomic Language Models.* arXiv 2603.08913, 2026."));
+  N("Carlini et al. *The Secret Sharer: Evaluating and Testing Unintended Memorization in Neural Networks.* USENIX Security 2019; [arXiv 1802.08232](https://arxiv.org/abs/1802.08232)."),
+  N("Carlini et al. *Quantifying Memorization Across Neural Language Models.* ICLR 2023; [arXiv 2202.07646](https://arxiv.org/abs/2202.07646)."),
+  N("Morris et al. *How much can language models memorize?* ICML 2026; [https://arxiv.org/abs/2505.24832](https://arxiv.org/abs/2505.24832) (arXiv title: *How much do language models memorize?*)."),
+  N("Lee et al. *Deduplicating Training Data Makes Language Models Better.* ACL 2022; [arXiv 2107.06499](https://arxiv.org/abs/2107.06499)."),
+  N("Kandpal et al. *Deduplicating Training Data Mitigates Privacy Risks in Language Models.* ICML 2022; [arXiv 2202.06539](https://arxiv.org/abs/2202.06539)."),
+  N("Tirumala et al. *Memorization Without Overfitting: Analyzing the Training Dynamics of Large Language Models.* NeurIPS 2022; [arXiv 2205.10770](https://arxiv.org/abs/2205.10770)."),
+  N("Bordt et al. *Elephants Never Forget: Memorization and Learning of Tabular Data in Large Language Models.* COLM 2024; [arXiv 2404.06209](https://arxiv.org/abs/2404.06209)."),
+  N("Niimi. *Hierarchical Memorization in Large Language Models: Evidence from Citation Generation.* [arXiv 2511.08877](https://arxiv.org/abs/2511.08877), 2025."),
+  N("Nemecek et al. *Quantifying Memorization and Privacy Risks in Genomic Language Models.* [arXiv 2603.08913](https://arxiv.org/abs/2603.08913), 2026."));
 
 const doc = new Document({
   creator: "Bhalchandra Shinde", title: "Do records leak faster than prose?",
